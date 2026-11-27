@@ -193,7 +193,7 @@
       if (!raw) return emptyData();
       const data = JSON.parse(raw);
       if (!data || !Array.isArray(data.accounts)) return emptyData();
-      if (!Array.isArray(data.categories)) data.categories = [];
+      if (!Array.isArray(data.categories)) data.categories = defaultCategories();
       if (!Array.isArray(data.txns)) data.txns = [];
       return data;
     } catch (err) {
@@ -211,16 +211,21 @@
     }
   }
 
-  /** 第一次打开时给的空账本：带三棵预设分类树 */
+  /** 三棵预设分类树，第一次打开或老数据升级时用 */
+  function defaultCategories() {
+    return [
+      { id: uid(), parentId: null, name: '支出', order: 0, direction: 'out' },
+      { id: uid(), parentId: null, name: '收入', order: 1, direction: 'in' },
+      { id: uid(), parentId: null, name: '赠与', order: 2, direction: 'out' }
+    ];
+  }
+
+  /** 第一次打开时给的空账本 */
   function emptyData() {
     return {
       version: 1,
       accounts: [],
-      categories: [
-        { id: uid(), parentId: null, name: '支出', order: 0, direction: 'out' },
-        { id: uid(), parentId: null, name: '收入', order: 1, direction: 'in' },
-        { id: uid(), parentId: null, name: '赠与', order: 2, direction: 'out' }
-      ],
+      categories: defaultCategories(),
       txns: []
     };
   }
