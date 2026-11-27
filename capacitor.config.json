@@ -1,0 +1,8 @@
+{
+  "appId": "com.xiaolong9781.ledgerly",
+  "appName": "记账",
+  "webDir": "www",
+  "android": {
+    "allowMixedContent": false
+  }
+}
