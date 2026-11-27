@@ -1,9 +1,6 @@
 # 导出的备份数据（可能含全部账目）
 data/exports/
 
-# 本地手动快照
-_backup/
-
 # 依赖
 node_modules/
 
