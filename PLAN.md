@@ -101,6 +101,7 @@
 - 提交节奏：每个里程碑完成、功能可跑通就提交；提交信息用中文写清改了什么
 - 回滚：`git checkout -- <文件>` 或回到上一个提交
 - 首次推送后确认：仓库里看不到 `data\exports\`、`_backup\`、`node_modules\`
+- **本机环境注意**：走代理 `127.0.0.1:7897`，Windows 自带 schannel 会报 `SEC_E_NO_CREDENTIALS`；本仓库已在 `.git/config` 里固定 `http.sslBackend=openssl` 和空 `credential.helper`，以后直接 `git push` 即可，不用加参数
 
 ### 3.6 Git 安全规范（AI 必须遵守）
 
