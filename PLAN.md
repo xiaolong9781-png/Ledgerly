@@ -98,8 +98,12 @@
 - 分支：`main`
 - 认证：HTTPS + Fine-grained token，**只授权该仓库的 Contents: Read and write**
 - token 存放：只写进本地 `.git/config` 的 remote URL，不进任何被跟踪文件；`.gitignore` 额外屏蔽 `*.token`
+- **分支隔离（代码改动必走）**：每个代码任务开一个分支，命名 `task/<里程碑>-<短名>`（如 `task/M2-accounts`）。我在分支上改，完成后报告「改了哪些文件 + `git diff --stat` + 怎么验证」，**你确认后**我才 `git merge --no-ff` 回 main 并 push。改乱了直接 `git branch -D task/xxx`，main 一点不受影响
+- **文档改动可直接改 main**：PLAN.md、说明文档这类低风险内容不单独开分支
+- **大改动前先提交当前状态**：把 commit 当“撤销按钮”，每次动手前工作区必须是干净的
 - 提交节奏：每个里程碑完成、功能可跑通就提交；提交信息用中文写清改了什么
-- 回滚：`git checkout -- <文件>` 或回到上一个提交
+- 合并前验证：打开 `index.html` 把主流程点一遍，确认能跑再合
+- 回滚：`git checkout -- <文件>`、回到上一个提交，或丢弃整个任务分支
 - 首次推送后确认：仓库里看不到 `data\exports\`、`_backup\`、`node_modules\`
 - **本机环境注意**：走代理 `127.0.0.1:7897`，Windows 自带 schannel 会报 `SEC_E_NO_CREDENTIALS`；本仓库已在 `.git/config` 里固定 `http.sslBackend=openssl` 和空 `credential.helper`，以后直接 `git push` 即可，不用加参数
 
