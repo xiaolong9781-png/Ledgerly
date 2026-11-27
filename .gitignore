@@ -4,9 +4,13 @@ data/exports/
 # 依赖
 node_modules/
 
+# 本地工具链（JDK / Android SDK，体积大，不进仓库）
+.tools/
+
 # 凭据文件：绝不允许上传
 *.token
 .git-token
+.git-credentials
 .env
 
 # 系统文件
@@ -17,6 +21,7 @@ desktop.ini
 # 安卓构建产物
 android/build/
 android/app/build/
+android/local.properties
 *.apk
 *.aab
 *.jks
