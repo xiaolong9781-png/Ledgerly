@@ -2,7 +2,7 @@
 
 > 更新：2026-11-27　｜　状态：**已定稿，等待 M1 开工**
 > 位置：`C:\Users\30294\Documents\deepseek-harness\default-workspace\jizhang\PLAN.md`
-> 上一版：`_backup\PLAN-v1-draft.md`（仅供追溯，勿参照）
+> 版本历史：用 `git log` 查看
 >
 > **给清理上下文后的自己**：读本文件即可接续，不需要任何历史对话。
 
@@ -69,7 +69,7 @@
 | 存储（阶段一） | localStorage 为主，导出 JSON 兜底 | 简单、无依赖；记账数据量小，完全够 |
 | 存储（阶段二） | SQLite（Capacitor 插件） | 存 App 私有目录，清缓存不丢 |
 | 打包 | Capacitor → 安卓 APK | 前端代码几乎不改，产物是真 App |
-| 版本管理 | Git + GitHub 私有仓库 | 每次改动可回滚；`_backup\` 只留跨大版本快照 |
+| 版本管理 | Git + GitHub 私有仓库 | 每次提交即快照，回滚、对比、追溯都在 git 里 |
 
 ### 3.2 为什么不是纯原生 Kotlin
 
@@ -104,7 +104,7 @@
 - 提交节奏：每个里程碑完成、功能可跑通就提交；提交信息用中文写清改了什么
 - 合并前验证：打开 `index.html` 把主流程点一遍，确认能跑再合
 - 回滚：`git checkout -- <文件>`、回到上一个提交，或丢弃整个任务分支
-- 首次推送后确认：仓库里看不到 `data\exports\`、`_backup\`、`node_modules\`
+- 首次推送后确认：仓库里看不到 `data\exports\`、`node_modules\`
 - **本机环境注意**：走代理 `127.0.0.1:7897`，Windows 自带 schannel 会报 `SEC_E_NO_CREDENTIALS`；本仓库已在 `.git/config` 里固定 `http.sslBackend=openssl` 和空 `credential.helper`，以后直接 `git push` 即可，不用加参数
 
 ### 3.6 Git 安全规范（AI 必须遵守）
@@ -116,7 +116,7 @@
 - 一旦 token 出现在聊天、截图或任何被跟踪文件里，**按已泄露处理**：要你在 GitHub 撤销并重建
 
 **提交前必查**
-- `git add` 之前先看 `git status --short`，确认没有 `*.token`、`.env`、`data/exports/`、`_backup/`
+- `git add` 之前先看 `git status --short`，确认没有 `*.token`、`.env`、`data/exports/`
 - 不提交导出数据、个人账目、图片、安装包
 - 提交信息用中文写清“改了什么、为什么”，不夹带真实姓名、电话、金额
 
@@ -284,21 +284,20 @@ Txn　流水
 
 ```
 jizhang\
-├── .git\                Git 仓库
-├── .gitignore           忽略 data\exports、_backup、node_modules、*.token
+├── .git\                Git 仓库（唯一的版本与回滚手段）
+├── .gitignore           忽略 data\exports、node_modules、*.token
 ├── PLAN.md              本规划（唯一交接文档）
 ├── index.html           主程序（阶段一，尽力保持单文件）
 ├── data\
 │   ├── sample.json      示例数据
 │   └── exports\         导出的备份文件
 ├── docs\                使用说明、伪代码对照
-├── _backup\             每次大改前的 index.html 快照，按日期建子目录
 └── android\             阶段二由 Capacitor 生成
 ```
 
 约定：
 - 只写这个目录，不碰系统目录和 `%DSH_HOME%`
-- 每次大改 `index.html` 前先复制到 `_backup\YYYYMMDD-HHmm\`
+- 回滚一律靠 git：`git checkout -- <文件>` 回到上次提交，或切到某个历史提交
 
 ---
 
