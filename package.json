@@ -1,0 +1,15 @@
+{
+  "name": "ledgerly",
+  "version": "0.1.0",
+  "private": true,
+  "description": "个人记账 App（自用）",
+  "scripts": {
+    "sync": "cap sync android",
+    "build:apk": "cap sync android && cd android && gradlew.bat assembleDebug"
+  },
+  "dependencies": {
+    "@capacitor/android": "^8.6.3",
+    "@capacitor/cli": "^8.6.3",
+    "@capacitor/core": "^8.6.3"
+  }
+}
