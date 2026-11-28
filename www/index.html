@@ -67,24 +67,42 @@
     .item .hint { font-size: 12px; color: var(--sub); margin-top: 3px; }
     .item .balance { font-size: 18px; font-weight: 600; font-variant-numeric: tabular-nums; }
 
-    /* 分类网格 */
+    /* ============ 分类网格 ============
+       二级大类：白底、字号大、加粗，直接摆在页面上
+       三级及更深：装进浅灰底的盒子里，格子更小 —— 一眼能分出层级
+       ================================== */
     .grid {
       display: grid; grid-template-columns: repeat(4, 1fr);
       gap: 8px; margin-bottom: 10px;
     }
     .cell {
-      min-height: 52px; border-radius: 11px; background: var(--card);
+      min-height: 56px; border-radius: 11px; background: var(--card);
       display: flex; flex-direction: column; align-items: center; justify-content: center;
       text-align: center; padding: 8px 4px; cursor: pointer;
-      font-size: 15px; line-height: 1.25; word-break: break-all;
+      font-size: 16px; font-weight: 600; line-height: 1.25; word-break: break-all;
     }
-    .cell.open { background: rgba(10, 132, 255, .12); color: var(--accent); font-weight: 600; }
-    .cell.add { background: transparent; border: 1px dashed var(--line); color: var(--sub); font-size: 22px; }
-    .cell .acc-bal { font-size: 11px; color: var(--sub); margin-top: 3px; font-variant-numeric: tabular-nums; }
+    .cell.open { background: rgba(10, 132, 255, .14); color: var(--accent); }
+    .cell.add { background: transparent; border: 1px dashed var(--line); color: var(--sub); font-size: 22px; font-weight: 400; }
+    .cell .acc-bal { font-size: 11px; color: var(--sub); margin-top: 3px; font-variant-numeric: tabular-nums; font-weight: 400; }
     .cell.open .acc-bal { color: var(--accent); }
 
-    /* 展开区：左边一条竖线标示层级 */
-    .expand { margin-left: 10px; padding-left: 10px; border-left: 3px solid #dcdce1; }
+    /* 展开出来的下级 */
+    .expand {
+      margin: 0 0 10px;
+      padding: 10px 10px 2px;
+      background: #e7e7ee;
+      border-radius: 12px;
+    }
+    .expand .grid { margin-bottom: 8px; }
+    .expand .cell {
+      min-height: 44px;
+      font-size: 14px;
+      font-weight: 400;
+      background: #ffffff;
+    }
+    .expand .cell.add { background: transparent; }
+    /* 再往下一层，底色更沉一点，提示「又深了一层」 */
+    .expand .expand { background: #d9d9e4; }
 
     .empty {
       text-align: center; color: var(--sub); padding: 50px 20px; font-size: 15px; line-height: 1.7;
