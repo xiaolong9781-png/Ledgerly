@@ -89,6 +89,7 @@
     .empty {
       text-align: center; color: var(--sub); padding: 50px 20px; font-size: 15px; line-height: 1.7;
     }
+    .empty-tip { font-size: 13px; color: var(--sub); padding: 2px 4px 10px; }
 
     /* 弹窗 */
     dialog {
@@ -450,17 +451,14 @@
 
       cell.addEventListener('click', () => {
         if (expandedPath[depth] === item.id) {
-          // 已经展开：收起这一层及以下
+          // 再点一下同一个：收起它（连同它下面的展开）
           expandedPath = expandedPath.slice(0, depth);
-          render();
-        } else if (childrenOf(data, item.id).length === 0) {
-          // 没有子分类，直接弹出「在它下面添加」
-          openCategoryEditor(null, item.id);
         } else {
-          // 展开它：保留到这一层，再接上它
+          // 点的是另一个：不管它有没有子分类，都切换过去
+          // 这样上一个展开的（比如午餐下的鱼）会跟着收起
           expandedPath = expandedPath.slice(0, depth).concat(item.id);
-          render();
         }
+        render();
       });
 
       bindLongPress(cell, () => openCategoryEditor(item));
@@ -474,6 +472,15 @@
     grid.appendChild(addCell);
 
     frag.appendChild(grid);
+
+    // 这一层下面什么都没有时，给一句提示
+    // 否则展开后只有一个「＋」格子，看起来像点了没反应
+    if (items.length === 0) {
+      const tip = document.createElement('div');
+      tip.className = 'empty-tip';
+      tip.textContent = '还没有子分类，点右边的 ＋ 添加';
+      frag.appendChild(tip);
+    }
 
     // 本层有展开的节点，就在下面接一层
     const next = expandedPath[depth];
