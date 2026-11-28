@@ -110,7 +110,11 @@
     .empty {
       text-align: center; color: var(--sub); padding: 50px 20px; font-size: 15px; line-height: 1.7;
     }
-    .empty-tip { font-size: 13px; color: var(--sub); padding: 2px 4px 10px; }
+    .empty-tip { font-size: 13px; color: var(--sub); padding: 4px 4px 8px; }
+    .add-inline {
+      border: 1px dashed var(--line); background: transparent; color: var(--sub);
+      padding: 9px 16px; border-radius: 10px; font-size: 14px; cursor: pointer;
+    }
 
     /* 弹窗 */
     dialog {
@@ -1201,6 +1205,21 @@
   function renderLevel(data, parentId, depth) {
     const frag = document.createDocumentFragment();
     const items = childrenOf(data, parentId);
+
+    // 这一层还没有子分类：只给一行「添加」按钮，不画空网格
+    if (items.length === 0) {
+      const tip = document.createElement('div');
+      tip.className = 'empty-tip';
+
+      const btn = document.createElement('button');
+      btn.className = 'add-inline';
+      btn.textContent = '＋ 添加子分类';
+      btn.addEventListener('click', () => openCategoryEditor(null, parentId));
+
+      tip.appendChild(btn);
+      frag.appendChild(tip);
+      return frag;
+    }
 
     const grid = document.createElement('div');
     grid.className = 'grid';
