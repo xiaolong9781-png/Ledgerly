@@ -1,5 +1,8 @@
-# 导出的备份数据（可能含全部账目）
-data/exports/
+# 账单数据（隐私，绝不进仓库）
+data/
+账单*
+*.xls
+*.xlsx
 
 # 依赖
 node_modules/
