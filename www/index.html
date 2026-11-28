@@ -1422,7 +1422,58 @@
     listEl.appendChild(head);
 
     renderStatBlock('支出', groups.out, 'out');
+    renderAdjustBlock(data, month);
     renderStatBlock('收入', groups.in, 'in');
+  }
+
+  /** 校准单独一块：本月的调整净额，按账户列出来 */
+  function renderAdjustBlock(data, month) {
+    const list = data.txns.filter(t => t.type === 'adjust' && (t.date || '').startsWith(month));
+    if (list.length === 0) return;
+
+    let total = 0;
+    for (const t of list) total += t.amount;
+
+    const block = document.createElement('div');
+    block.className = 'stat-block';
+
+    const head = document.createElement('div');
+    head.className = 'stat-title';
+    head.innerHTML = '<span></span><b></b>';
+    head.querySelector('span').textContent = '校准';
+    head.querySelector('b').textContent = (total >= 0 ? '+' : '-') + formatMoney(Math.abs(total));
+    block.appendChild(head);
+
+    // 同一账户可能校准过多次，合起来算
+    const byAccount = new Map();
+    for (const t of list) {
+      const a = data.accounts.find(x => x.id === t.accountId);
+      const prev = byAccount.get(t.accountId) || { name: a ? a.name : '已删除', amount: 0, count: 0 };
+      prev.amount += t.amount;
+      prev.count += 1;
+      byAccount.set(t.accountId, prev);
+    }
+
+    for (const r of byAccount.values()) {
+      const row = document.createElement('div');
+      row.className = 'stat-row';
+
+      const line = document.createElement('div');
+      line.className = 'line';
+
+      const name = document.createElement('span');
+      name.textContent = r.name + '（' + r.count + ' 笔）';
+
+      const amt = document.createElement('span');
+      amt.textContent = (r.amount >= 0 ? '+' : '-') + formatMoney(Math.abs(r.amount));
+
+      line.appendChild(name);
+      line.appendChild(amt);
+      row.appendChild(line);
+      block.appendChild(row);
+    }
+
+    listEl.appendChild(block);
   }
 
   /** 画一块统计：标题 + 每个大类的条形 */
