@@ -66,6 +66,8 @@
     .item .name { font-size: 17px; font-weight: 600; }
     .item .hint { font-size: 12px; color: var(--sub); margin-top: 3px; }
     .item .balance { font-size: 18px; font-weight: 600; font-variant-numeric: tabular-nums; }
+    .item.archived { opacity: .45; }
+    .item.archived .name::after { content: '（已归档）'; font-size: 12px; color: var(--sub); }
 
     /* ============ 分类网格 ============
        二级大类：白底、字号大、加粗，直接摆在页面上
@@ -148,6 +150,11 @@
     .adjust-btn {
       width: 100%; margin-top: 12px; padding: 12px; border: none; border-radius: 10px;
       background: rgba(10, 132, 255, .12); color: var(--accent); font-size: 15px; cursor: pointer;
+    }
+    .move-row { display: flex; gap: 8px; margin-top: 12px; }
+    .move-row button {
+      flex: 1; padding: 10px; border: none; border-radius: 9px;
+      background: #e8e8ed; color: var(--text); font-size: 14px; cursor: pointer;
     }
     .adjust-info { font-size: 14px; color: var(--sub); margin: 0 0 14px; line-height: 1.6; }
     .adjust-diff { font-size: 14px; margin: 0 0 14px; min-height: 20px; }
@@ -564,6 +571,11 @@
       <button id="a-save" class="primary">保存</button>
     </div>
     <button id="a-adjust" class="adjust-btn" hidden>校准余额</button>
+    <div class="move-row" id="a-move" hidden>
+      <button id="a-up">上移</button>
+      <button id="a-down">下移</button>
+      <button id="a-archive">归档</button>
+    </div>
     <button id="a-delete" class="danger" hidden>删除这个账户</button>
   </dialog>
 
@@ -598,6 +610,10 @@
     <div class="actions">
       <button data-close="category-editor">取消</button>
       <button id="c-save" class="primary">保存</button>
+    </div>
+    <div class="move-row" id="c-move" hidden>
+      <button id="c-up">上移</button>
+      <button id="c-down">下移</button>
     </div>
     <button id="c-delete" class="danger" hidden>删除这个分类（连同下层）</button>
   </dialog>
@@ -1059,10 +1075,15 @@
       return;
     }
 
-    const accounts = [...data.accounts].sort((a, b) => a.order - b.order);
+    const accounts = [...data.accounts].sort((a, b) => {
+      if (a.archived !== b.archived) return a.archived ? 1 : -1;
+      return a.order - b.order;
+    });
+
     for (const acc of accounts) {
       const row = document.createElement('div');
       row.className = 'item';
+      if (acc.archived) row.classList.add('archived');
 
       const left = document.createElement('div');
       left.innerHTML = '<div class="name"></div><div class="hint"></div>';
@@ -1703,6 +1724,10 @@
     aBalance.value = account ? (account.initialBalance / 100).toFixed(2) : '';
     aDelete.hidden = !account;
     document.getElementById('a-adjust').hidden = !account;
+    document.getElementById('a-move').hidden = !account;
+    if (account) {
+      document.getElementById('a-archive').textContent = account.archived ? '取消归档' : '归档';
+    }
     accountEditor.showModal();
   }
 
@@ -1762,6 +1787,7 @@
     categoryTitle.textContent = node ? '编辑分类' : '添加分类';
     cName.value = node ? node.name : '';
     cDelete.hidden = !node;
+    document.getElementById('c-move').hidden = !node;
 
     // 只有根节点（树本身）需要方向
     const isRoot = node ? node.parentId === null : addingUnder === null;
@@ -2341,6 +2367,61 @@
     document.getElementById('transfer').close();
     render();
   });
+
+  // ---------- 排序 / 归档 ----------
+
+  /** 把账户往前（-1）或往后（+1）挪一位 */
+  function moveAccount(accountId, dir) {
+    const data = loadData();
+    const list = data.accounts.slice().sort((a, b) => a.order - b.order);
+    const idx = list.findIndex(a => a.id === accountId);
+    const target = idx + dir;
+    if (idx < 0 || target < 0 || target >= list.length) return;
+
+    const item = list.splice(idx, 1)[0];
+    list.splice(target, 0, item);
+    list.forEach((a, i) => { a.order = i; });
+
+    saveData(data);
+    render();
+  }
+
+  /** 把分类在同一层里往前或往后挪一位 */
+  function moveCategory(categoryId, dir) {
+    const data = loadData();
+    const node = data.categories.find(c => c.id === categoryId);
+    if (!node) return;
+
+    const siblings = childrenOf(data, node.parentId);
+    const idx = siblings.findIndex(c => c.id === categoryId);
+    const target = idx + dir;
+    if (idx < 0 || target < 0 || target >= siblings.length) return;
+
+    const item = siblings.splice(idx, 1)[0];
+    siblings.splice(target, 0, item);
+    siblings.forEach((c, i) => { c.order = i; });
+
+    saveData(data);
+    render();
+  }
+
+  document.getElementById('a-up').addEventListener('click', () => moveAccount(editingAccountId, -1));
+  document.getElementById('a-down').addEventListener('click', () => moveAccount(editingAccountId, 1));
+
+  document.getElementById('a-archive').addEventListener('click', () => {
+    const data = loadData();
+    const acc = data.accounts.find(a => a.id === editingAccountId);
+    if (!acc) return;
+
+    acc.archived = !acc.archived;
+    saveData(data);
+
+    document.getElementById('a-archive').textContent = acc.archived ? '取消归档' : '归档';
+    render();
+  });
+
+  document.getElementById('c-up').addEventListener('click', () => moveCategory(editingCategoryId, -1));
+  document.getElementById('c-down').addEventListener('click', () => moveCategory(editingCategoryId, 1));
 
   // ---------- 校准余额 ----------
 
