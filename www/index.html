@@ -156,6 +156,13 @@
       flex: 1; padding: 10px; border: none; border-radius: 9px;
       background: #e8e8ed; color: var(--text); font-size: 14px; cursor: pointer;
     }
+    .import-actions { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; }
+    .import-actions button {
+      padding: 13px; border: none; border-radius: 10px; font-size: 16px;
+      background: #eceff3; color: var(--text); cursor: pointer;
+    }
+    .import-actions .primary { background: var(--accent); color: #fff; }
+    .import-actions .danger { color: var(--danger); background: transparent; }
     .adjust-info { font-size: 14px; color: var(--sub); margin: 0 0 14px; line-height: 1.6; }
     .adjust-diff { font-size: 14px; margin: 0 0 14px; min-height: 20px; }
     .adjust-diff.ok { color: var(--sub); }
@@ -555,6 +562,17 @@
       <button id="txn-save" class="primary">保存</button>
     </div>
     <button id="txn-delete" class="danger">删除这笔</button>
+  </dialog>
+
+  <!-- 导入方式选择 -->
+  <dialog id="import-choice">
+    <h2>导入账单</h2>
+    <p class="txn-cat-line" id="import-info"></p>
+    <div class="import-actions">
+      <button id="import-merge">合并到现有数据</button>
+      <button id="import-replace" class="primary">覆盖现有数据</button>
+      <button id="import-cancel" class="danger" style="margin-top:0">取消</button>
+    </div>
   </dialog>
 
   <!-- 账户弹窗 -->
@@ -2640,22 +2658,10 @@
           return;
         }
 
-        const current = loadData();
-        const isEmpty = current.accounts.length === 0 && current.txns.length === 0;
-
-        if (isEmpty) {
-          if (!confirm('会导入 ' + result.txns.length + ' 条流水、' +
-            result.accounts.length + ' 个账户，继续吗？')) return;
-          saveData(result);
-        } else {
-          // 已经有数据，就追加进去（这样账单和转账可以分两次导）
-          if (!confirm('会追加 ' + result.txns.length + ' 条流水到现有数据（现在有 ' +
-            current.txns.length + ' 条），继续吗？')) return;
-          saveData(mergeImported(current, result));
-        }
-
-        alert('导入完成');
-        render();
+        const info = '读到 ' + result.txns.length + ' 条流水、' +
+          result.accounts.length + ' 个账户、' + result.categories.length + ' 个分类。\n' +
+          '选「合并」会加到现有数据上，选「覆盖」会先清空再导入。';
+        askImportMode(result, info);
       } catch (err) {
         alert('读不了这个 Excel：' + err.message);
       }
@@ -3026,6 +3032,45 @@
 
     document.getElementById('txn-edit').close();
     render();
+  });
+
+  // ---------- 导入方式选择（合并 / 覆盖） ----------
+
+  let pendingImport = null;
+
+  /** 解析完先不保存，弹窗让用户决定是合并还是覆盖 */
+  function askImportMode(result, info) {
+    pendingImport = result;
+    document.getElementById('import-info').textContent = info;
+    document.getElementById('import-choice').showModal();
+  }
+
+  document.getElementById('import-merge').addEventListener('click', () => {
+    if (!pendingImport) return;
+
+    const merged = mergeImported(loadData(), pendingImport);
+    saveData(merged);
+    pendingImport = null;
+
+    document.getElementById('import-choice').close();
+    alert('已合并');
+    render();
+  });
+
+  document.getElementById('import-replace').addEventListener('click', () => {
+    if (!pendingImport) return;
+
+    saveData(pendingImport);
+    pendingImport = null;
+
+    document.getElementById('import-choice').close();
+    alert('已覆盖');
+    render();
+  });
+
+  document.getElementById('import-cancel').addEventListener('click', () => {
+    pendingImport = null;
+    document.getElementById('import-choice').close();
   });
 
   // ---------- 记一笔的按钮绑定 ----------
