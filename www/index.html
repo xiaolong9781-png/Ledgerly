@@ -39,7 +39,7 @@
       cursor: pointer;
     }
 
-    /* 顶部页签 */
+    /* 顶部页签：账户 / 分类 */
     .tabs { display: flex; gap: 8px; padding: 0 20px 12px; }
     .tabs button {
       padding: 8px 18px; border-radius: 20px; border: none; font-size: 15px;
@@ -49,6 +49,15 @@
 
     main { flex: 1; overflow-y: auto; padding: 4px 16px 24px; }
 
+    /* 三棵树标签 */
+    .tree-tabs { display: flex; gap: 8px; margin-bottom: 14px; }
+    .tree-tabs button {
+      flex: 1; padding: 11px 0; border-radius: 10px; border: none;
+      background: #e8e8ed; color: var(--text); font-size: 16px; cursor: pointer;
+    }
+    .tree-tabs button.active { background: var(--accent); color: #fff; }
+
+    /* 账户列表项 */
     .item {
       background: var(--card); border-radius: 14px; padding: 16px 18px;
       margin-bottom: 10px; display: flex; align-items: center; justify-content: space-between;
@@ -57,20 +66,29 @@
     .item .name { font-size: 17px; font-weight: 600; }
     .item .hint { font-size: 12px; color: var(--sub); margin-top: 3px; }
     .item .balance { font-size: 18px; font-weight: 600; font-variant-numeric: tabular-nums; }
-    .item .edit {
-      border: none; background: #e8e8ed; color: var(--sub); width: 34px; height: 34px;
-      border-radius: 17px; font-size: 15px; cursor: pointer; margin-left: 10px;
+
+    /* 分类网格 */
+    .grid {
+      display: grid; grid-template-columns: repeat(4, 1fr);
+      gap: 8px; margin-bottom: 10px;
     }
+    .cell {
+      aspect-ratio: 1 / 1; border-radius: 12px; background: var(--card);
+      display: flex; flex-direction: column; align-items: center; justify-content: center;
+      text-align: center; padding: 4px; cursor: pointer;
+      font-size: 13px; line-height: 1.3; word-break: break-all;
+    }
+    .cell.open { background: rgba(10, 132, 255, .12); color: var(--accent); font-weight: 600; }
+    .cell.add { background: transparent; border: 1px dashed var(--line); color: var(--sub); font-size: 22px; }
+    .cell .acc-bal { font-size: 11px; color: var(--sub); margin-top: 3px; font-variant-numeric: tabular-nums; }
+    .cell.open .acc-bal { color: var(--accent); }
+
+    /* 展开区：左边一条竖线标示层级 */
+    .expand { margin-left: 10px; padding-left: 10px; border-left: 3px solid #dcdce1; }
 
     .empty {
       text-align: center; color: var(--sub); padding: 50px 20px; font-size: 15px; line-height: 1.7;
     }
-
-    /* 面包屑 */
-    .crumbs { display: flex; flex-wrap: wrap; gap: 4px; padding: 4px 4px 12px; font-size: 13px; color: var(--sub); }
-    .crumbs span { cursor: pointer; }
-    .crumbs span.sep { cursor: default; }
-    .crumbs span.here { color: var(--text); font-weight: 600; }
 
     /* 弹窗 */
     dialog {
@@ -97,7 +115,7 @@
       flex: 1; padding: 11px; border-radius: 10px; border: 1px solid var(--line);
       background: #fafafa; color: var(--text); font-size: 15px; cursor: pointer;
     }
-    .dir-choice button.on { border-color: var(--accent); background: rgba(10,132,255,.12); color: var(--accent); }
+    .dir-choice button.on { border-color: var(--accent); background: rgba(10, 132, 255, .12); color: var(--accent); }
     .danger {
       width: 100%; margin-top: 12px; padding: 12px; border: none; border-radius: 10px;
       background: transparent; color: var(--danger); font-size: 15px; cursor: pointer;
@@ -141,13 +159,14 @@
   <dialog id="category-editor">
     <h2 id="category-title">添加分类</h2>
     <label>名称
-      <input id="c-name" type="text" placeholder="餐饮 / 午餐 / 鱼" autocomplete="off">
+      <input id="c-name" type="text" placeholder="衣 / 食 / 早餐" autocomplete="off">
     </label>
     <div id="c-direction" hidden>
       <label>这棵树算</label>
       <div class="dir-choice">
         <button type="button" data-dir="out" class="on">支出</button>
         <button type="button" data-dir="in">收入</button>
+        <button type="button" data-dir="transfer">转账</button>
       </div>
     </div>
     <div class="actions">
@@ -161,9 +180,9 @@
   // ==========================================================================
   // 记账 App
   //
-  // 现在有两块功能：
-  //   1. 账户管理（资金账户，可设初始资金）
-  //   2. 分类树管理（支出 / 收入 / 赠与 三棵树，任意层增删改）
+  // 两块功能：
+  //   1. 账户管理
+  //   2. 分类管理：三棵树（支出 / 收入 / 转账），网格布局，同页折叠
   //
   // 数据全部存在浏览器本机（localStorage），不联网、不上传。
   //
@@ -175,7 +194,8 @@
   //       { id, name, initialBalance（分）, order, archived }
   //     ],
   //     categories: [
-  //       { id, parentId（null=根节点）, name, order, direction }
+  //       { id, parentId（null=根节点/一棵树）, name, order, direction }
+  //       direction 只有根节点有：out（支出）/ in（收入）/ transfer（转账）
   //     ],
   //     txns: []
   //   }
@@ -195,10 +215,46 @@
       if (!data || !Array.isArray(data.accounts)) return emptyData();
       if (!Array.isArray(data.categories)) data.categories = defaultCategories();
       if (!Array.isArray(data.txns)) data.txns = [];
+      migrate(data);
       return data;
     } catch (err) {
       console.error('读取数据失败', err);
       return emptyData();
+    }
+  }
+
+  /**
+   * 老数据升级。每次打开都跑，但必须幂等（跑多次结果一样）。
+   */
+  function migrate(data) {
+    // 1. 老版本叫「赠与」，改名为「转账」，方向改成 transfer
+    const gift = data.categories.find(c => c.parentId === null && c.name === '赠与');
+    if (gift) {
+      gift.name = '转账';
+      gift.direction = 'transfer';
+    }
+
+    // 2. 没有转账树就补一棵
+    const hasTransfer = data.categories.some(c => c.parentId === null && c.direction === 'transfer');
+    if (!hasTransfer) {
+      data.categories.push({
+        id: uid(), parentId: null, name: '转账', order: 99, direction: 'transfer'
+      });
+    }
+
+    // 3. 支出树第一次遇到且没有子分类时，补上预置的七个大类
+    //    seededExpense 标记保证「用户删光了也不会又被补回来」
+    const expenseTree = data.categories.find(c => c.parentId === null && c.direction === 'out');
+    if (expenseTree && !data.seededExpense) {
+      const hasChildren = data.categories.some(c => c.parentId === expenseTree.id);
+      if (!hasChildren) {
+        ['衣', '食', '住', '行', '娱', '医', '杂'].forEach((name, i) => {
+          data.categories.push({
+            id: uid(), parentId: expenseTree.id, name: name, order: i
+          });
+        });
+      }
+      data.seededExpense = true;
     }
   }
 
@@ -211,23 +267,29 @@
     }
   }
 
-  /** 三棵预设分类树，第一次打开或老数据升级时用 */
+  /** 三棵预设树：支出带七个大类，收入、转账为空 */
   function defaultCategories() {
-    return [
-      { id: uid(), parentId: null, name: '支出', order: 0, direction: 'out' },
-      { id: uid(), parentId: null, name: '收入', order: 1, direction: 'in' },
-      { id: uid(), parentId: null, name: '赠与', order: 2, direction: 'out' }
+    const result = [];
+    let treeOrder = 0;
+
+    const trees = [
+      { name: '支出', direction: 'out', children: ['衣', '食', '住', '行', '娱', '医', '杂'] },
+      { name: '收入', direction: 'in', children: [] },
+      { name: '转账', direction: 'transfer', children: [] }
     ];
+
+    for (const t of trees) {
+      const rootId = uid();
+      result.push({ id: rootId, parentId: null, name: t.name, order: treeOrder++, direction: t.direction });
+      t.children.forEach((childName, i) => {
+        result.push({ id: uid(), parentId: rootId, name: childName, order: i });
+      });
+    }
+    return result;
   }
 
-  /** 第一次打开时给的空账本 */
   function emptyData() {
-    return {
-      version: 1,
-      accounts: [],
-      categories: defaultCategories(),
-      txns: []
-    };
+    return { version: 1, accounts: [], categories: defaultCategories(), txns: [] };
   }
 
   function uid() {
@@ -260,12 +322,14 @@
   const pageTitle = document.getElementById('page-title');
   const btnAdd = document.getElementById('btn-add');
 
-  let currentTab = 'accounts';     // accounts | categories
-  let currentParentId = null;      // 分类页：当前在哪个节点下（null = 根层）
+  let currentTab = 'accounts';   // accounts | categories
+  let currentTreeId = null;      // 当前选中的分类树
+  let expandedPath = [];         // 当前展开的路径：从树的根往下，每个展开的节点 id
 
   // ---------- 渲染入口 ----------
 
   function render() {
+    listEl.innerHTML = '';
     if (currentTab === 'accounts') {
       pageTitle.textContent = '账户';
       renderAccounts();
@@ -275,11 +339,10 @@
     }
   }
 
-  // ---------- 账户 ----------
+  // ---------- 账户页 ----------
 
   function renderAccounts() {
     const data = loadData();
-    listEl.innerHTML = '';
 
     if (data.accounts.length === 0) {
       listEl.innerHTML = '<div class="empty">还没有账户<br>点右上角的 ＋ 添加第一个</div>';
@@ -288,8 +351,8 @@
 
     const accounts = [...data.accounts].sort((a, b) => a.order - b.order);
     for (const acc of accounts) {
-      const card = document.createElement('div');
-      card.className = 'item';
+      const row = document.createElement('div');
+      row.className = 'item';
 
       const left = document.createElement('div');
       left.innerHTML = '<div class="name"></div><div class="hint"></div>';
@@ -300,101 +363,186 @@
       right.className = 'balance';
       right.textContent = formatMoney(accountBalance(acc, data.txns));
 
-      card.appendChild(left);
-      card.appendChild(right);
-      card.addEventListener('click', () => openAccountEditor(acc));
-      listEl.appendChild(card);
+      row.appendChild(left);
+      row.appendChild(right);
+      row.addEventListener('click', () => openAccountEditor(acc));
+      listEl.appendChild(row);
     }
   }
 
-  // ---------- 分类树 ----------
+  // ---------- 分类页 ----------
 
-  /** 取某个节点的所有直接子节点，按 order 排序 */
+  /** 某个节点的直接子节点，按 order 排序 */
   function childrenOf(data, parentId) {
     return data.categories
       .filter(c => c.parentId === parentId)
       .sort((a, b) => a.order - b.order);
   }
 
-  /** 从根到当前节点的路径，用来画面包屑 */
-  function pathTo(data, nodeId) {
-    const path = [];
-    let cur = data.categories.find(c => c.id === nodeId);
-    while (cur) {
-      path.unshift(cur);
-      cur = cur.parentId ? data.categories.find(c => c.id === cur.parentId) : null;
-    }
-    return path;
-  }
-
   function renderCategories() {
     const data = loadData();
-    listEl.innerHTML = '';
+    const trees = data.categories
+      .filter(c => c.parentId === null)
+      .sort((a, b) => a.order - b.order);
 
-    // 面包屑
-    const crumbs = document.createElement('div');
-    crumbs.className = 'crumbs';
-    crumbs.appendChild(makeCrumb('全部', null, currentParentId === null));
-    if (currentParentId) {
-      for (const node of pathTo(data, currentParentId)) {
-        const sep = document.createElement('span');
-        sep.className = 'sep';
-        sep.textContent = '›';
-        crumbs.appendChild(sep);
-        crumbs.appendChild(makeCrumb(node.name, node.id, node.id === currentParentId));
-      }
-    }
-    listEl.appendChild(crumbs);
-
-    const items = childrenOf(data, currentParentId);
-    if (items.length === 0) {
-      const empty = document.createElement('div');
-      empty.className = 'empty';
-      empty.textContent = currentParentId ? '这一层还没有子分类' : '还没有分类';
-      listEl.appendChild(empty);
+    if (trees.length === 0) {
+      listEl.innerHTML = '<div class="empty">还没有分类树</div>';
       return;
     }
 
-    for (const node of items) {
-      const childCount = childrenOf(data, node.id).length;
+    // 当前树失效（被删了）就退回第一棵
+    if (!trees.some(t => t.id === currentTreeId)) {
+      currentTreeId = trees[0].id;
+      expandedPath = [];
+    }
 
-      const row = document.createElement('div');
-      row.className = 'item';
-
-      const left = document.createElement('div');
-      left.innerHTML = '<div class="name"></div><div class="hint"></div>';
-      left.querySelector('.name').textContent = node.name;
-      left.querySelector('.hint').textContent =
-        (node.parentId === null ? (node.direction === 'in' ? '收入树' : '支出树') + ' · ' : '') +
-        (childCount > 0 ? childCount + ' 个子分类' : '没有子分类');
-
-      const edit = document.createElement('button');
-      edit.className = 'edit';
-      edit.textContent = '⋯';
-      edit.addEventListener('click', (e) => {
-        e.stopPropagation();
-        openCategoryEditor(node);
-      });
-
-      row.appendChild(left);
-      row.appendChild(edit);
-      row.addEventListener('click', () => {
-        currentParentId = node.id;
+    // 三棵树横排标签
+    const tabBar = document.createElement('div');
+    tabBar.className = 'tree-tabs';
+    for (const tree of trees) {
+      const b = document.createElement('button');
+      b.textContent = tree.name;
+      b.classList.toggle('active', tree.id === currentTreeId);
+      b.addEventListener('click', () => {
+        currentTreeId = tree.id;
+        expandedPath = [];
         render();
       });
-      listEl.appendChild(row);
+      tabBar.appendChild(b);
+    }
+    listEl.appendChild(tabBar);
+
+    const tree = trees.find(t => t.id === currentTreeId);
+
+    // 转账树：下面挂的是资金账户
+    if (tree.direction === 'transfer') {
+      listEl.appendChild(renderAccountsGrid(data, '转账记账在下一步做'));
+    } else {
+      listEl.appendChild(renderLevel(data, tree.id, 0));
     }
   }
 
-  function makeCrumb(text, nodeId, isHere) {
-    const el = document.createElement('span');
-    el.textContent = text;
-    if (isHere) el.className = 'here';
-    el.addEventListener('click', () => {
-      currentParentId = nodeId;
-      render();
+  /**
+   * 递归渲染一层分类网格。
+   * 展开的节点会在这一层网格下方再渲染一层，缩进。
+   */
+  function renderLevel(data, parentId, depth) {
+    const frag = document.createDocumentFragment();
+    const items = childrenOf(data, parentId);
+
+    const grid = document.createElement('div');
+    grid.className = 'grid';
+
+    for (const item of items) {
+      const cell = document.createElement('div');
+      cell.className = 'cell';
+      cell.textContent = item.name;
+
+      const isOpen = expandedPath[depth] === item.id;
+      if (isOpen) cell.classList.add('open');
+
+      cell.addEventListener('click', () => {
+        if (expandedPath[depth] === item.id) {
+          // 已经展开：收起这一层及以下
+          expandedPath = expandedPath.slice(0, depth);
+        } else {
+          // 展开它：保留到这一层，再接上它
+          expandedPath = expandedPath.slice(0, depth).concat(item.id);
+        }
+        render();
+      });
+
+      bindLongPress(cell, () => openCategoryEditor(item));
+      grid.appendChild(cell);
+    }
+
+    const addCell = document.createElement('div');
+    addCell.className = 'cell add';
+    addCell.textContent = '＋';
+    addCell.addEventListener('click', () => openCategoryEditor(null, parentId));
+    grid.appendChild(addCell);
+
+    frag.appendChild(grid);
+
+    // 本层有展开的节点，就在下面接一层
+    const next = expandedPath[depth];
+    if (next && items.some(i => i.id === next)) {
+      const box = document.createElement('div');
+      box.className = 'expand';
+      box.appendChild(renderLevel(data, next, depth + 1));
+      frag.appendChild(box);
+    }
+
+    return frag;
+  }
+
+  /** 转账树的网格：每一项是一个资金账户 */
+  function renderAccountsGrid(data, tip) {
+    const frag = document.createDocumentFragment();
+    const grid = document.createElement('div');
+    grid.className = 'grid';
+    const accounts = [...data.accounts].sort((a, b) => a.order - b.order);
+
+    if (accounts.length === 0) {
+      const empty = document.createElement('div');
+      empty.className = 'empty';
+      empty.style.gridColumn = '1 / -1';
+      empty.textContent = '还没有资金账户，点 ＋ 添加';
+      grid.appendChild(empty);
+    }
+
+    for (const acc of accounts) {
+      const cell = document.createElement('div');
+      cell.className = 'cell';
+      cell.innerHTML = '<span class="acc-name"></span><span class="acc-bal"></span>';
+      cell.querySelector('.acc-name').textContent = acc.name;
+      cell.querySelector('.acc-bal').textContent = formatMoney(accountBalance(acc, data.txns));
+
+      cell.addEventListener('click', () => alert(tip));
+      bindLongPress(cell, () => openAccountEditor(acc));
+      grid.appendChild(cell);
+    }
+
+    const addCell = document.createElement('div');
+    addCell.className = 'cell add';
+    addCell.textContent = '＋';
+    addCell.addEventListener('click', () => openAccountEditor(null));
+    grid.appendChild(addCell);
+
+    frag.appendChild(grid);
+    return frag;
+  }
+
+  /**
+   * 长按绑定。触发后短暂拦截 click，避免长按又触发点击。
+   */
+  function bindLongPress(el, fn) {
+    let timer = null;
+    let fired = false;
+
+    el.addEventListener('pointerdown', () => {
+      fired = false;
+      timer = setTimeout(() => {
+        fired = true;
+        timer = null;
+        fn();
+      }, 550);
     });
-    return el;
+
+    const cancel = () => {
+      if (timer) { clearTimeout(timer); timer = null; }
+    };
+    el.addEventListener('pointerup', cancel);
+    el.addEventListener('pointerleave', cancel);
+    el.addEventListener('pointercancel', cancel);
+
+    el.addEventListener('click', (e) => {
+      if (fired) {
+        e.stopPropagation();
+        e.preventDefault();
+        fired = false;
+      }
+    }, true);
   }
 
   // ---------- 账户弹窗 ----------
@@ -454,13 +602,10 @@
   const categoryTitle = document.getElementById('category-title');
   const cName = document.getElementById('c-name');
   const cDelete = document.getElementById('c-delete');
+  const cDirection = document.getElementById('c-direction');
 
   let editingCategoryId = null;
-
-  /** 新增分类时，挂在哪个父节点下（null = 根层） */
-  let addingUnder = null;
-
-  const cDirection = document.getElementById('c-direction');
+  let addingUnder = null;        // 新增时挂到哪个父节点
   let selectedDirection = 'out';
 
   function updateDirButtons() {
@@ -469,17 +614,17 @@
     }
   }
 
-  function openCategoryEditor(node) {
+  function openCategoryEditor(node, parentId) {
     editingCategoryId = node ? node.id : null;
-    addingUnder = node ? null : currentParentId;
+    addingUnder = node ? null : (parentId === undefined ? currentTreeId : parentId);
     categoryTitle.textContent = node ? '编辑分类' : '添加分类';
     cName.value = node ? node.name : '';
     cDelete.hidden = !node;
 
-    // 只有根节点需要方向（支出 / 收入）
-    const isRoot = node ? node.parentId === null : currentParentId === null;
+    // 只有根节点（树本身）需要方向
+    const isRoot = node ? node.parentId === null : addingUnder === null;
     cDirection.hidden = !isRoot;
-    selectedDirection = (node && node.parentId === null) ? (node.direction || 'out') : 'out';
+    selectedDirection = node ? (node.direction || 'out') : 'out';
     updateDirButtons();
 
     categoryEditor.showModal();
@@ -518,7 +663,6 @@
     const data = loadData();
     if (!confirm('删除这个分类会连同它下面的所有分类一起删掉，确定吗？')) return;
 
-    // 收集这个节点和它所有子孙
     const toDelete = new Set([editingCategoryId]);
     let changed = true;
     while (changed) {
@@ -530,14 +674,15 @@
         }
       }
     }
-    // 有关联流水的分类不能删（以后有了流水会用到）
+
     const used = data.txns.some(t => t.categoryId && toDelete.has(t.categoryId));
     if (used) { alert('这个分类下还有流水，不能删除'); return; }
 
     data.categories = data.categories.filter(c => !toDelete.has(c.id));
     saveData(data);
     categoryEditor.close();
-    if (toDelete.has(currentParentId)) currentParentId = null;
+    expandedPath = expandedPath.filter(id => !toDelete.has(id));
+    if (toDelete.has(currentTreeId)) currentTreeId = null;
     render();
   });
 
@@ -546,7 +691,7 @@
   for (const btn of document.querySelectorAll('.tabs button')) {
     btn.addEventListener('click', () => {
       currentTab = btn.dataset.tab;
-      currentParentId = null;
+      expandedId = null;
       for (const b of document.querySelectorAll('.tabs button')) {
         b.classList.toggle('active', b === btn);
       }
@@ -555,8 +700,15 @@
   }
 
   btnAdd.addEventListener('click', () => {
-    if (currentTab === 'accounts') openAccountEditor(null);
-    else openCategoryEditor(null);
+    if (currentTab === 'accounts') {
+      openAccountEditor(null);
+    } else {
+      // 分类页：转账树加账户，其他树加大类
+      const data = loadData();
+      const tree = data.categories.find(c => c.id === currentTreeId);
+      if (tree && tree.direction === 'transfer') openAccountEditor(null);
+      else openCategoryEditor(null, currentTreeId);
+    }
   });
 
   for (const btn of document.querySelectorAll('[data-dir]')) {
