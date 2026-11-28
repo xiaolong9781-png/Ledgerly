@@ -259,7 +259,24 @@
       border: none; background: #e8e8ed; color: var(--text);
       width: 40px; height: 36px; border-radius: 10px; font-size: 18px; cursor: pointer;
     }
-    .month-bar .month-label { font-size: 17px; font-weight: 600; }
+    .month-bar .month-label {
+      border: none; background: transparent; font-size: 17px; font-weight: 600;
+      color: var(--text); cursor: pointer; padding: 6px 10px;
+    }
+    .month-bar button:disabled { opacity: .3; cursor: default; }
+
+    /* 年月选择 */
+    .year-row { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; }
+    .year-row button { border: none; background: #e8e8ed; width: 40px; height: 36px; border-radius: 10px; font-size: 18px; cursor: pointer; }
+    .year-row button:disabled { opacity: .3; cursor: default; }
+    .year-row span { font-size: 18px; font-weight: 600; }
+    .month-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-bottom: 14px; }
+    .month-grid button {
+      padding: 10px 0; border: none; border-radius: 9px;
+      background: #f0f0f5; color: var(--text); font-size: 15px; cursor: pointer;
+    }
+    .month-grid button:disabled { color: #c7c7cc; background: transparent; cursor: default; }
+    .month-grid button.cur { background: var(--accent); color: #fff; }
 
     .month-sum {
       display: flex; gap: 20px; padding: 10px 14px; margin-bottom: 12px;
@@ -352,6 +369,20 @@
     <div class="actions">
       <button id="split-cancel">取消</button>
       <button id="split-ok" class="primary">确定</button>
+    </div>
+  </dialog>
+
+  <!-- 选择月份 -->
+  <dialog id="month-pick">
+    <h2>选择月份</h2>
+    <div class="year-row">
+      <button id="ym-prev">‹</button>
+      <span id="ym-year">2026</span>
+      <button id="ym-next">›</button>
+    </div>
+    <div class="month-grid" id="ym-months"></div>
+    <div class="actions">
+      <button id="ym-cancel">关闭</button>
     </div>
   </dialog>
 
@@ -651,15 +682,18 @@
 
     const prev = document.createElement('button');
     prev.textContent = '‹';
+    prev.disabled = ledgerMonth <= monthRange(data).min;
     prev.addEventListener('click', () => { ledgerMonth = shiftMonth(ledgerMonth, -1); render(); });
 
-    const label = document.createElement('div');
+    const label = document.createElement('button');
     label.className = 'month-label';
     const parts = ledgerMonth.split('-');
-    label.textContent = parts[0] + ' 年 ' + Number(parts[1]) + ' 月';
+    label.textContent = parts[0] + ' 年 ' + Number(parts[1]) + ' 月 ▾';
+    label.addEventListener('click', openMonthPicker);
 
     const next = document.createElement('button');
     next.textContent = '›';
+    next.disabled = ledgerMonth >= monthRange(data).max;
     next.addEventListener('click', () => { ledgerMonth = shiftMonth(ledgerMonth, 1); render(); });
 
     bar.appendChild(prev);
@@ -980,6 +1014,80 @@
       }
     }, true);
   }
+
+  // ---------- 月份选择 ----------
+
+  const monthPick = document.getElementById('month-pick');
+  const ymYearEl = document.getElementById('ym-year');
+  const ymMonthsEl = document.getElementById('ym-months');
+  let ymYearValue = null;
+
+  /**
+   * 能选的月份范围：最早一笔账所在的月 到 当前月。
+   * 没有流水时就只有当前月 —— 装软件之前的月份本来就不该有账，
+   * 未来的月份也不该能选。
+   */
+  function monthRange(data) {
+    const months = data.txns
+      .filter(t => t.type === 'normal' && t.date)
+      .map(t => t.date.slice(0, 7))
+      .filter(Boolean);
+
+    const max = currentMonthStr();
+    const min = months.length ? months.reduce((a, b) => (a < b ? a : b)) : max;
+    return { min, max };
+  }
+
+  /** 'YYYY-MM' 转成一个能比大小的整数 */
+  function monthIndex(m) {
+    const [y, mm] = m.split('-').map(Number);
+    return y * 12 + (mm - 1);
+  }
+
+  function openMonthPicker() {
+    if (!ymYearValue) ymYearValue = Number(ledgerMonth.split('-')[0]);
+    renderMonthPicker();
+    monthPick.showModal();
+  }
+
+  function renderMonthPicker() {
+    const data = loadData();
+    const range = monthRange(data);
+    const minIdx = monthIndex(range.min);
+    const maxIdx = monthIndex(range.max);
+
+    ymYearEl.textContent = ymYearValue;
+
+    const yearMin = Math.floor(minIdx / 12);
+    const yearMax = Math.floor(maxIdx / 12);
+    document.getElementById('ym-prev').disabled = ymYearValue <= yearMin;
+    document.getElementById('ym-next').disabled = ymYearValue >= yearMax;
+
+    ymMonthsEl.innerHTML = '';
+    for (let m = 1; m <= 12; m++) {
+      const idx = ymYearValue * 12 + (m - 1);
+      const yyyymm = ymYearValue + '-' + String(m).padStart(2, '0');
+
+      const b = document.createElement('button');
+      b.textContent = m + '月';
+
+      if (idx < minIdx || idx > maxIdx) {
+        b.disabled = true;
+      } else {
+        if (yyyymm === ledgerMonth) b.classList.add('cur');
+        b.addEventListener('click', () => {
+          ledgerMonth = yyyymm;
+          monthPick.close();
+          render();
+        });
+      }
+      ymMonthsEl.appendChild(b);
+    }
+  }
+
+  document.getElementById('ym-prev').addEventListener('click', () => { ymYearValue--; renderMonthPicker(); });
+  document.getElementById('ym-next').addEventListener('click', () => { ymYearValue++; renderMonthPicker(); });
+  document.getElementById('ym-cancel').addEventListener('click', () => monthPick.close());
 
   // ---------- 账户弹窗 ----------
 
@@ -1353,9 +1461,11 @@
     const total = Math.round(v * 100);
     const sum = entryPayments.reduce((s, p) => s + p.amount, 0);
 
-    // 已有分摊且合计刚好等于总额，就沿用；否则重置成「一个账户付全部」
+    // 已有分摊且合计刚好等于总额，就沿用；否则重置成「一行、金额 0」
+    // 为什么是 0：输入总额 140 后打开分摊，如果第一行直接是 140，
+    // 想改成 100 就得先删掉 140，多一步。从 0 开始，填多少算多少。
     if (entryPayments.length === 0 || sum !== total) {
-      entryPayments = [{ accountId: entryAccountId || data.accounts[0].id, amount: total }];
+      entryPayments = [{ accountId: entryAccountId || data.accounts[0].id, amount: 0 }];
     }
 
     document.getElementById('split-title').textContent = '分摊 ' + formatMoney(total);
@@ -1391,6 +1501,7 @@
       inp.value = (p.amount / 100).toFixed(2);
       inp.addEventListener('input', () => {
         p.amount = toCents(inp.value);
+        autoFillLast(idx);
         renderSplitSummary();
       });
 
@@ -1410,6 +1521,31 @@
     });
 
     renderSplitSummary();
+  }
+
+  /**
+   * 自动补足：用户改了前面某一行，最后一行自动填剩下的。
+   * 比如总额 140，现金填了 100，微信自动变 40。
+   * 改的就是最后一行时不动它 —— 那时候他自己说了算。
+   */
+  function autoFillLast(editedIdx) {
+    if (entryPayments.length < 2) return;
+
+    const lastIdx = entryPayments.length - 1;
+    if (editedIdx >= lastIdx) return;
+
+    const v = evalExpr(entryExpr);
+    const total = v === null ? 0 : Math.round(v * 100);
+
+    let sum = 0;
+    for (let i = 0; i < lastIdx; i++) sum += entryPayments[i].amount;
+
+    const rest = total - sum;
+    entryPayments[lastIdx].amount = rest > 0 ? rest : 0;
+
+    const rows = splitRows.querySelectorAll('.split-row');
+    const lastInput = rows[lastIdx] ? rows[lastIdx].querySelector('input') : null;
+    if (lastInput) lastInput.value = (entryPayments[lastIdx].amount / 100).toFixed(2);
   }
 
   /** 底部那行「已分配 / 共多少」 */
