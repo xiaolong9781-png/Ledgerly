@@ -973,7 +973,8 @@
           const from = data.accounts.find(a => a.id === t.accountId);
           const to = data.accounts.find(a => a.id === t.toAccountId);
           cat.textContent = '转账';
-          acc.textContent = (from ? from.name : '已删除') + ' → ' + (to ? to.name : '已删除');
+          acc.textContent = (from ? from.name : '已删除') + ' → ' + (to ? to.name : '已删除') +
+            (t.note ? ' · ' + t.note : '');
           amt.className = 'amt transfer';
           amt.textContent = formatMoney(t.amount);
         } else if (t.type === 'adjust') {
@@ -985,7 +986,7 @@
           amt.textContent = (t.amount >= 0 ? '+' : '-') + formatMoney(Math.abs(t.amount));
         } else {
           cat.textContent = categoryPath(data, t.categoryId);
-          acc.textContent = accountNamesOf(data, t);
+          acc.textContent = accountNamesOf(data, t) + (t.note ? ' · ' + t.note : '');
           amt.className = 'amt ' + (t.direction === 'in' ? 'in' : 'out');
           amt.textContent = (t.direction === 'in' ? '+' : '-') + formatMoney(t.amount);
         }
