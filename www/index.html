@@ -618,6 +618,9 @@
     <button id="c-delete" class="danger" hidden>删除这个分类（连同下层）</button>
   </dialog>
 
+  <!-- Excel 解析库（SheetJS），用于导入其他记账软件导出的表格 -->
+  <script src="vendor/xlsx.full.min.js"></script>
+
   <script>
   // ==========================================================================
   // 记账 App
@@ -2515,9 +2518,15 @@
     URL.revokeObjectURL(url);
   }
 
-  /** 从 JSON 文件恢复（会覆盖现有数据，先确认） */
+  /** 从文件恢复：JSON 用现成格式，Excel 现场解析成我们的格式 */
   function importBackup(file) {
     if (!file) return;
+
+    const name = (file.name || '').toLowerCase();
+    if (name.endsWith('.xls') || name.endsWith('.xlsx')) {
+      importExcel(file);
+      return;
+    }
 
     const reader = new FileReader();
     reader.onload = () => {
@@ -2534,6 +2543,166 @@
       }
     };
     reader.readAsText(file);
+  }
+
+  /** 读 Excel，转成我们的数据结构 */
+  function importExcel(file) {
+    const reader = new FileReader();
+
+    reader.onload = (e) => {
+      try {
+        const wb = XLSX.read(new Uint8Array(e.target.result), { type: 'array' });
+        const sheet = wb.Sheets[wb.SheetNames[0]];
+        const rows = XLSX.utils.sheet_to_json(sheet, { header: 1, raw: false, defval: '' });
+
+        const result = convertBillRows(rows);
+        if (result.txns.length === 0) {
+          alert('这个表格里没读到流水，检查一下表头里有没有「日期」和「金额」');
+          return;
+        }
+
+        const msg = '会导入 ' + result.txns.length + ' 条流水、' +
+          result.accounts.length + ' 个账户、' + result.categories.length + ' 个分类。\n' +
+          '会覆盖现在所有数据，继续吗？';
+        if (!confirm(msg)) return;
+
+        saveData(result);
+        alert('导入完成');
+        render();
+      } catch (err) {
+        alert('读不了这个 Excel：' + err.message);
+      }
+    };
+
+    reader.readAsArrayBuffer(file);
+  }
+
+  /**
+   * 把其他记账软件导出的表格（二维数组）转成我们的数据结构。
+   * 按表头名字找列，不看列的顺序。
+   * 需要的列：日期、金额；可选：收支类型、类别、二级分类、账户、备注。
+   */
+  function convertBillRows(rows) {
+    if (!rows || rows.length < 2) throw new Error('表格是空的');
+
+    const header = rows[0].map(c => String(c || '').trim());
+    const col = (name) => header.indexOf(name);
+
+    const iDate = col('日期');
+    const iType = col('收支类型');
+    const iAmount = col('金额');
+    const iCat = col('类别');
+    const iSub = col('二级分类');
+    const iAccount = col('账户');
+    const iNote = col('备注');
+
+    if (iDate < 0 || iAmount < 0) throw new Error('找不到「日期」或「金额」列');
+
+    const accounts = [];
+    const accountMap = new Map();
+
+    const categories = [
+      { id: 'tree-expense', parentId: null, name: '支出', order: 0, direction: 'out' },
+      { id: 'tree-income', parentId: null, name: '收入', order: 1, direction: 'in' },
+      { id: 'tree-transfer', parentId: null, name: '转账', order: 2, direction: 'transfer' }
+    ];
+    const catMap = new Map();
+    const txns = [];
+
+    // 账户按名字去重
+    function ensureAccount(name) {
+      const key = String(name || '').trim() || '未指定账户';
+      if (!accountMap.has(key)) {
+        const id = 'acc-' + (accountMap.size + 1);
+        accountMap.set(key, id);
+        accounts.push({
+          id: id, name: key, initialBalance: 0,
+          order: accounts.length, archived: false
+        });
+      }
+      return accountMap.get(key);
+    }
+
+    // 分类按「方向 + 一级 + 二级」去重
+    function ensureCategory(direction, first, second) {
+      const treeId = direction === 'out' ? 'tree-expense' : 'tree-income';
+      const firstKey = direction + '|' + (String(first || '').trim() || '未分类');
+      const secondKey = firstKey + '|' + String(second || '').trim();
+
+      if (!catMap.has(firstKey)) {
+        const id = 'cat-' + direction + '-1-' + (catMap.size + 1);
+        catMap.set(firstKey, id);
+        categories.push({
+          id: id, parentId: treeId,
+          name: String(first || '').trim() || '未分类',
+          order: categories.length
+        });
+      }
+      const firstId = catMap.get(firstKey);
+
+      if (!String(second || '').trim()) return firstId;
+
+      if (!catMap.has(secondKey)) {
+        const id = 'cat-' + direction + '-2-' + (catMap.size + 1);
+        catMap.set(secondKey, id);
+        categories.push({
+          id: id, parentId: firstId,
+          name: String(second).trim(),
+          order: categories.length
+        });
+      }
+      return catMap.get(secondKey);
+    }
+
+    for (let r = 1; r < rows.length; r++) {
+      const row = rows[r] || [];
+      const dateRaw = String(row[iDate] || '').trim();
+      if (!dateRaw) continue;
+
+      // 日期可能是「2026-11-28 09:36」，也可能是 Excel 日期序列号
+      let date = dateRaw.slice(0, 10).replace(/\//g, '-');
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+        const num = Number(dateRaw);
+        if (Number.isFinite(num) && num > 20000) {
+          const d = new Date(Math.round((num - 25569) * 86400 * 1000));
+          date = d.toISOString().slice(0, 10);
+        } else {
+          continue;
+        }
+      }
+
+      const kind = iType >= 0 ? String(row[iType] || '').trim() : '';
+      // 只认支出和收入，其它类型（比如转账）先跳过
+      if (kind && kind !== '支出' && kind !== '收入') continue;
+      const direction = kind === '收入' ? 'in' : 'out';
+
+      const amountText = String(row[iAmount] || '').replace(/[^\d.\-]/g, '');
+      const amount = Math.abs(parseFloat(amountText));
+      if (!Number.isFinite(amount) || amount <= 0) continue;
+
+      const cents = Math.round(amount * 100);
+      const accountId = ensureAccount(iAccount >= 0 ? row[iAccount] : '');
+      const categoryId = ensureCategory(
+        direction,
+        iCat >= 0 ? row[iCat] : '',
+        iSub >= 0 ? row[iSub] : ''
+      );
+      const note = iNote >= 0 ? String(row[iNote] || '').trim() : '';
+
+      txns.push({
+        id: 'imp-' + (txns.length + 1),
+        type: 'normal',
+        amount: cents,
+        direction: direction,
+        payments: [{ accountId: accountId, amount: cents }],
+        categoryId: categoryId,
+        date: date,
+        note: note,
+        createdAt: txns.length + 1
+      });
+    }
+
+    return { version: 1, accounts: accounts, categories: categories, txns: txns };
   }
 
   document.getElementById('backup-file').addEventListener('change', (e) => {
