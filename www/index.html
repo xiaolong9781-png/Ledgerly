@@ -167,6 +167,7 @@
     .adjust-diff.ok { color: var(--sub); }
     .adjust-diff.bad { color: var(--accent); }
     .txn-cat-line { font-size: 14px; color: var(--sub); margin: 0 0 14px; line-height: 1.5; }
+    .field-tip { font-size: 12px; color: var(--sub); margin: -8px 0 12px; line-height: 1.5; }
 
     /* 备份按钮 */
     .backup-bar { display: flex; gap: 10px; margin-top: 16px; }
@@ -293,6 +294,20 @@
     }
     .split-summary { font-size: 14px; color: var(--sub); margin-bottom: 12px; }
     .split-summary.bad { color: var(--danger); }
+
+    /* 账户列表底部那条「组合支付」入口，做成显眼的蓝色按钮 */
+    #account-pick-split {
+      width: 100%;
+      margin: 6px 0 14px;
+      padding: 14px;
+      border: 1.5px solid var(--accent);
+      border-radius: 11px;
+      background: rgba(10, 132, 255, .10);
+      color: var(--accent);
+      font-size: 15px;
+      font-weight: 700;
+      cursor: pointer;
+    }
 
     /* ============ 流水页 ============ */
     .month-bar {
@@ -573,6 +588,16 @@
     </div>
   </dialog>
 
+  <!-- 选择资金账户 -->
+  <dialog id="account-pick">
+    <h2>资金账户</h2>
+    <div class="picker-body" id="account-pick-body"></div>
+    <button id="account-pick-split" class="split-add">组合支付（多个账户一起付）→</button>
+    <div class="actions">
+      <button id="account-pick-close">取消</button>
+    </div>
+  </dialog>
+
   <!-- 账户弹窗 -->
   <dialog id="account-editor">
     <h2 id="account-title">添加账户</h2>
@@ -582,6 +607,7 @@
     <label>初始资金（元）
       <input id="a-balance" type="text" inputmode="decimal" placeholder="0.00" autocomplete="off">
     </label>
+    <p id="a-balance-tip" class="field-tip" hidden>建好后不能改。要调余额，用下面的「校准余额」。</p>
     <div class="actions">
       <button data-close="account-editor">取消</button>
       <button id="a-save" class="primary">保存</button>
@@ -1793,6 +1819,8 @@
     accountTitle.textContent = account ? '编辑账户' : '添加账户';
     aName.value = account ? account.name : '';
     aBalance.value = account ? (account.initialBalance / 100).toFixed(2) : '';
+    aBalance.disabled = !!account;
+    document.getElementById('a-balance-tip').hidden = !account;
     aDelete.hidden = !account;
     document.getElementById('a-adjust').hidden = !account;
     document.getElementById('a-move').hidden = !account;
@@ -1811,7 +1839,8 @@
 
     if (editingAccountId) {
       const acc = data.accounts.find(a => a.id === editingAccountId);
-      if (acc) { acc.name = name; acc.initialBalance = cents; }
+      // 初始资金建好后不允许改，只改名字；余额用「校准余额」调
+      if (acc) { acc.name = name; }
     } else {
       data.accounts.push({
         id: uid(), name: name, initialBalance: cents,
@@ -2054,17 +2083,17 @@
 
     sheetPath.textContent = selectedCategoryId ? categoryPath(data, selectedCategoryId) : '未选择分类';
 
-    // 有分摊就显示「现金 100.00 + 微信 40.00」，否则显示单账户
+    // 组合支付就显示「现金 100.00 + 微信 40.00」，否则显示单个资金账户
     if (entryPayments.length > 1) {
-      sheetAccountBtn.textContent = '分摊：' + entryPayments.map(p => {
+      sheetAccountBtn.textContent = '组合支付：' + entryPayments.map(p => {
         const a = data.accounts.find(x => x.id === p.accountId);
         return (a ? a.name : '已删除账户') + ' ' + formatMoney(p.amount);
       }).join(' + ');
     } else {
       const acc = data.accounts.find(a => a.id === entryAccountId);
       sheetAccountBtn.textContent = acc
-        ? '账户：' + acc.name + '　' + formatMoney(accountBalance(acc, data.txns))
-        : '选择账户';
+        ? '资金账户：' + acc.name + '　' + formatMoney(accountBalance(acc, data.txns))
+        : '资金账户';
     }
 
     // 主显示永远是算式原文，让人看得见自己敲了什么
@@ -2137,25 +2166,67 @@
   const splitRows = document.getElementById('split-rows');
   const splitSummary = document.getElementById('split-summary');
 
+  // ---------- 选择资金账户（单个） / 组合支付 ----------
+
+  /** 点账户按钮：先列账户让你换，底部另有一条路去「组合支付」 */
+  function openAccountPick() {
+    const data = loadData();
+    const usable = data.accounts.filter(a => !a.archived);
+
+    if (usable.length === 0) { alert('先去「账户」里加一个资金账户'); return; }
+
+    const body = document.getElementById('account-pick-body');
+    body.innerHTML = '';
+
+    for (const acc of usable) {
+      const row = document.createElement('div');
+      row.className = 'picker-row';
+      if (acc.id === entryAccountId && entryPayments.length <= 1) row.classList.add('sel');
+      row.textContent = acc.name + '　' + formatMoney(accountBalance(acc, data.txns));
+
+      row.addEventListener('click', () => {
+        // 切到单个账户：清掉组合支付，保存时按总额全额扣
+        entryAccountId = acc.id;
+        entryPayments = [];
+        document.getElementById('account-pick').close();
+        renderSheet();
+      });
+
+      body.appendChild(row);
+    }
+
+    document.getElementById('account-pick').showModal();
+  }
+
+  document.getElementById('account-pick-split').addEventListener('click', () => {
+    document.getElementById('account-pick').close();
+    openSplit();
+  });
+
+  document.getElementById('account-pick-close').addEventListener('click', () => {
+    document.getElementById('account-pick').close();
+  });
+
   /** 打开分摊弹窗 */
   function openSplit() {
     const v = evalExpr(entryExpr);
-    if (v === null || v <= 0) { alert('先输入金额，再分摊'); return; }
+    if (v === null || v <= 0) { alert('先输入金额，再组合支付'); return; }
 
     const data = loadData();
-    if (data.accounts.length === 0) { alert('先去加一个资金账户'); return; }
+    const usable = data.accounts.filter(a => !a.archived);
+    if (usable.length === 0) { alert('先去加一个资金账户'); return; }
 
     const total = Math.round(v * 100);
     const sum = entryPayments.reduce((s, p) => s + p.amount, 0);
 
     // 已有分摊且合计刚好等于总额，就沿用；否则重置成「一行、金额 0」
-    // 为什么是 0：输入总额 140 后打开分摊，如果第一行直接是 140，
+    // 为什么是 0：输入总额 140 后打开，如果第一行直接是 140，
     // 想改成 100 就得先删掉 140，多一步。从 0 开始，填多少算多少。
     if (entryPayments.length === 0 || sum !== total) {
-      entryPayments = [{ accountId: entryAccountId || data.accounts[0].id, amount: 0 }];
+      entryPayments = [{ accountId: entryAccountId || usable[0].id, amount: 0 }];
     }
 
-    document.getElementById('split-title').textContent = '分摊 ' + formatMoney(total);
+    document.getElementById('split-title').textContent = '组合支付 ' + formatMoney(total);
     renderSplit();
     splitDialog.showModal();
   }
@@ -3122,7 +3193,7 @@
     // 流水和统计页不显示这个按钮，这里不用处理
   });
   document.getElementById('sheet-close').addEventListener('click', closeSheet);
-  sheetAccountBtn.addEventListener('click', openSplit);
+  sheetAccountBtn.addEventListener('click', openAccountPick);
   document.getElementById('sheet-save').addEventListener('click', saveSheet);
   document.getElementById('picker-close').addEventListener('click', () => picker.close());
   document.getElementById('sheet-eq').addEventListener('click', pressEq);
