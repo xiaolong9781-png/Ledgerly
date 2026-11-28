@@ -665,45 +665,33 @@
   // ==========================================================================
 
   const STORAGE_KEY = 'ledgerly.v1';
+  const DATA_FILE = 'ledgerly-data.json'; // App 私有目录里的备份文件
+
+  // 内存里的账本。App 跑起来时从 App 私有目录的文件加载，之后读写都在这里，
+  // 每次保存再异步落回文件。浏览器 localStorage 只在纯浏览器测试时兜底。
+  let memoryData = null;
 
   // 调试用：地址后面加 #reset 打开，会清空本机数据，回到全新状态
   if (location.hash === '#reset') {
     localStorage.removeItem(STORAGE_KEY);
+    memoryData = null;
+
+    const fs = (window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.Filesystem) || null;
+    if (fs) fs.deleteFile({ path: DATA_FILE, directory: 'DATA' }).catch(() => {});
+
     location.hash = '';
-    location.reload();
+    setTimeout(() => location.reload(), 60);
   }
 
   // ---------- 读写数据 ----------
 
+  /** 读数据：直接给内存里的账本（深拷贝，避免外面改到共享对象） */
   function loadData() {
-    try {
-      const raw = localStorage.getItem(STORAGE_KEY);
+    if (memoryData) return JSON.parse(JSON.stringify(memoryData));
 
-      // 第一次打开：建一份空账本并存下来。
-      // 必须存，否则每次读都会生成一套新的随机 id，界面重建后点击全对不上。
-      if (!raw) {
-        const fresh = emptyData();
-        saveData(fresh);
-        return fresh;
-      }
-
-      const data = JSON.parse(raw);
-      if (!data || !Array.isArray(data.accounts)) {
-        const fresh = emptyData();
-        saveData(fresh);
-        return fresh;
-      }
-
-      if (!Array.isArray(data.categories)) data.categories = defaultCategories();
-      if (!Array.isArray(data.txns)) data.txns = [];
-
-      migrate(data);
-      saveData(data); // 把升级结果落盘，保证下次读到的 id 还是这一套
-      return data;
-    } catch (err) {
-      console.error('读取数据失败', err);
-      return emptyData();
-    }
+    // 正常流程 boot 之后才会调用；万一没有，就给一份空的
+    memoryData = emptyData();
+    return JSON.parse(JSON.stringify(memoryData));
   }
 
   /**
@@ -742,11 +730,61 @@
   }
 
   function saveData(data) {
+    memoryData = JSON.parse(JSON.stringify(data));
+
+    // 主存储：App 私有目录里的文件
+    persistToFile(memoryData);
+
+    // 纯浏览器里没有文件插件，用 localStorage 兜底（只用于电脑上测试）
+    if (!filePlugin()) {
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(memoryData));
+      } catch (err) {
+        console.error('写入浏览器存储失败', err);
+      }
+    }
+  }
+
+  /** Capacitor 的文件系统插件；在纯浏览器里没有这个对象 */
+  function filePlugin() {
+    return (window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.Filesystem) || null;
+  }
+
+  /**
+   * 把数据写一份到 App 私有目录。
+   * 为什么要有这一步：Android 更新应用时，WebView 的 localStorage 可能被整个重建，
+   * 光靠 localStorage 会丢数据；私有目录里的文件不会因为清缓存丢，只有卸载 App 才丢。
+   */
+  async function persistToFile(data) {
+    const fs = filePlugin();
+    if (!fs) return;
+
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+      await fs.writeFile({
+        path: DATA_FILE,
+        data: JSON.stringify(data),
+        directory: 'DATA',
+        encoding: 'utf8'
+      });
     } catch (err) {
-      alert('保存失败：浏览器存储不可用或已满');
-      console.error(err);
+      console.warn('写备份文件失败', err);
+    }
+  }
+
+  /** 从 App 私有目录把数据读回来 */
+  async function loadFromFile() {
+    const fs = filePlugin();
+    if (!fs) return null;
+
+    try {
+      const res = await fs.readFile({
+        path: DATA_FILE,
+        directory: 'DATA',
+        encoding: 'utf8'
+      });
+      return JSON.parse(res.data);
+    } catch (err) {
+      return null;
     }
   }
 
@@ -3095,7 +3133,35 @@
 
   // ---------- 启动 ----------
   buildKeypad();
-  render();
+
+  (async function boot() {
+    // 主存储：App 私有目录的文件
+    const fromFile = await loadFromFile();
+
+    if (fromFile && Array.isArray(fromFile.accounts)) {
+      memoryData = fromFile;
+    } else {
+      // 文件里没有：可能是老版本留在 localStorage 里的数据，迁过来
+      let legacy = null;
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (raw) legacy = JSON.parse(raw);
+      } catch (err) {
+        legacy = null;
+      }
+
+      memoryData = (legacy && Array.isArray(legacy.accounts)) ? legacy : emptyData();
+      persistToFile(memoryData);
+    }
+
+    if (!Array.isArray(memoryData.categories)) memoryData.categories = defaultCategories();
+    if (!Array.isArray(memoryData.txns)) memoryData.txns = [];
+
+    migrate(memoryData);
+    persistToFile(memoryData);
+
+    render();
+  })();
   </script>
 </body>
 </html>
