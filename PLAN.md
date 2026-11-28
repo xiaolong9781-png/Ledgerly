@@ -28,12 +28,12 @@
 
 ## 3. 技术选型
 
-| 部分 | 选择 | 理由 |
-|---|---|---|
-| 界面 | HTML + CSS + 原生 JavaScript | 单文件可读，零框架，改完刷新即见 |
-| 存储 | localStorage，打包后换 SQLite | 简单够用；进 App 后存私有目录 |
-| 打包 | Capacitor → 安卓 APK | 产物是真 App，数据在私有目录 |
-| 版本管理 | Git + GitHub 私有仓库 | 每次提交即快照 |
+| 部分   | 选择                         | 理由                |
+| ---- | -------------------------- | ----------------- |
+| 界面   | HTML + CSS + 原生 JavaScript | 单文件可读，零框架，改完刷新即见  |
+| 存储   | localStorage，打包后换 SQLite   | 简单够用；进 App 后存私有目录 |
+| 打包   | Capacitor → 安卓 APK         | 产物是真 App，数据在私有目录  |
+| 版本管理 | Git + GitHub 私有仓库          | 每次提交即快照           |
 
 为什么不直接用纯原生 Kotlin：看代码的人（你）学过 C 和 Python，JavaScript 语法最接近 C、数据结构最像 Python；而且 Capacitor 打出来的同样是真 APK，能力不打折。
 
@@ -55,10 +55,11 @@ Category 分类节点
 Txn 流水
   id
   type       normal（普通）/ transfer（转账）/ adjust（校准）
-  amount     金额（分，正数）
+  amount     总额（分，正数）
   direction  仅 normal：out / in
-  accountId  发生账户；转账时是转出方
-  toAccountId 仅 transfer：转入方
+  payments   仅 normal：付款分摊 [{ accountId, amount }]，合计必须等于 amount
+  accountId  仅 transfer：转出账户
+  toAccountId 仅 transfer：转入账户
   categoryId  仅 normal：挂在哪一层分类
   date, note, createdAt
   beforeBalance 仅 adjust：校准前账面余额
@@ -68,7 +69,8 @@ Txn 流水
 
 ```
 余额 = 初始资金
-     + normal(in) − normal(out)
+     + normal(in) 各 payments 分项
+     − normal(out) 各 payments 分项
      − transfer 转出 + transfer 转入
      + adjust 调整额
 ```
@@ -111,7 +113,7 @@ Txn 流水
 |---|---|---|
 | M1 | 工具链 + Capacitor 骨架 + 空壳 APK | ✅ 完成 |
 | M2 | 数据层 + 账户管理 | 🔄 账户管理已完成，分类树待做 |
-| M3 | 记一笔 + 转账 | 待做 |
+| M3 | 记一笔（含小计算器 + 多账户分摊）+ 转账 | 待做 |
 | M4 | 流水 + 筛选 + 统计 | 待做 |
 | M5 | 校准 + 备份 | 待做 |
 | M6 | 实机试用调手感 | 待做 |
