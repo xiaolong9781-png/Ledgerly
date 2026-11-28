@@ -307,6 +307,7 @@
     .txn .amt { font-size: 16px; font-weight: 600; font-variant-numeric: tabular-nums; }
     .txn .amt.out { color: var(--text); }
     .txn .amt.in { color: #34a853; }
+    .txn .amt.transfer { color: var(--sub); font-weight: 500; }
   </style>
 </head>
 
@@ -735,7 +736,7 @@
 
     // 这个月的普通流水
     const list = data.txns
-      .filter(t => t.type === 'normal' && (t.date || '').startsWith(ledgerMonth))
+      .filter(t => (t.date || '').startsWith(ledgerMonth))
       .sort((a, b) => {
         const ka = (a.date || '') + String(a.createdAt || 0).padStart(15, '0');
         const kb = (b.date || '') + String(b.createdAt || 0).padStart(15, '0');
@@ -746,6 +747,7 @@
     let outSum = 0;
     let inSum = 0;
     for (const t of list) {
+      if (t.type !== 'normal') continue; // 转账、校准不计入收支合计
       if (t.direction === 'in') inSum += t.amount;
       else outSum += t.amount;
     }
@@ -786,6 +788,7 @@
       let dayOut = 0;
       let dayIn = 0;
       for (const t of items) {
+        if (t.type !== 'normal') continue;
         if (t.direction === 'in') dayIn += t.amount;
         else dayOut += t.amount;
       }
@@ -807,19 +810,36 @@
         const leftEl = document.createElement('div');
         const cat = document.createElement('div');
         cat.className = 'cat';
-        cat.textContent = categoryPath(data, t.categoryId);
 
         const acc = document.createElement('div');
         acc.className = 'acc';
-        acc.textContent = accountNamesOf(data, t);
+
+        const amt = document.createElement('div');
+
+        if (t.type === 'transfer') {
+          // 转账：显示「从 → 到」，金额不带正负号，也不算进收支
+          const from = data.accounts.find(a => a.id === t.accountId);
+          const to = data.accounts.find(a => a.id === t.toAccountId);
+          cat.textContent = '转账';
+          acc.textContent = (from ? from.name : '已删除') + ' → ' + (to ? to.name : '已删除');
+          amt.className = 'amt transfer';
+          amt.textContent = formatMoney(t.amount);
+        } else if (t.type === 'adjust') {
+          // 校准：直接显示调整了多少
+          const a = data.accounts.find(x => x.id === t.accountId);
+          cat.textContent = '校准';
+          acc.textContent = a ? a.name : '已删除';
+          amt.className = 'amt transfer';
+          amt.textContent = (t.amount >= 0 ? '+' : '-') + formatMoney(Math.abs(t.amount));
+        } else {
+          cat.textContent = categoryPath(data, t.categoryId);
+          acc.textContent = accountNamesOf(data, t);
+          amt.className = 'amt ' + (t.direction === 'in' ? 'in' : 'out');
+          amt.textContent = (t.direction === 'in' ? '+' : '-') + formatMoney(t.amount);
+        }
 
         leftEl.appendChild(cat);
         leftEl.appendChild(acc);
-
-        const amt = document.createElement('div');
-        amt.className = 'amt ' + (t.direction === 'in' ? 'in' : 'out');
-        amt.textContent = (t.direction === 'in' ? '+' : '-') + formatMoney(t.amount);
-
         row.appendChild(leftEl);
         row.appendChild(amt);
         listEl.appendChild(row);
