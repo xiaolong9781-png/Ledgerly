@@ -73,10 +73,10 @@
       gap: 8px; margin-bottom: 10px;
     }
     .cell {
-      aspect-ratio: 1 / 1; border-radius: 12px; background: var(--card);
+      min-height: 52px; border-radius: 11px; background: var(--card);
       display: flex; flex-direction: column; align-items: center; justify-content: center;
-      text-align: center; padding: 4px; cursor: pointer;
-      font-size: 13px; line-height: 1.3; word-break: break-all;
+      text-align: center; padding: 8px 4px; cursor: pointer;
+      font-size: 15px; line-height: 1.25; word-break: break-all;
     }
     .cell.open { background: rgba(10, 132, 255, .12); color: var(--accent); font-weight: 600; }
     .cell.add { background: transparent; border: 1px dashed var(--line); color: var(--sub); font-size: 22px; }
@@ -204,6 +204,13 @@
   // ==========================================================================
 
   const STORAGE_KEY = 'ledgerly.v1';
+
+  // 调试用：地址后面加 #reset 打开，会清空本机数据，回到全新状态
+  if (location.hash === '#reset') {
+    localStorage.removeItem(STORAGE_KEY);
+    location.hash = '';
+    location.reload();
+  }
 
   // ---------- 读写数据 ----------
 
@@ -445,11 +452,15 @@
         if (expandedPath[depth] === item.id) {
           // 已经展开：收起这一层及以下
           expandedPath = expandedPath.slice(0, depth);
+          render();
+        } else if (childrenOf(data, item.id).length === 0) {
+          // 没有子分类，直接弹出「在它下面添加」
+          openCategoryEditor(null, item.id);
         } else {
           // 展开它：保留到这一层，再接上它
           expandedPath = expandedPath.slice(0, depth).concat(item.id);
+          render();
         }
-        render();
       });
 
       bindLongPress(cell, () => openCategoryEditor(item));
@@ -651,12 +662,25 @@
         order: siblings.length,
         direction: addingUnder === null ? selectedDirection : undefined
       });
+      // 新建子分类后自动展开父节点，能看到刚加的东西
+      if (addingUnder) expandedPath = pathFromTree(data, addingUnder);
     }
 
     saveData(data);
     categoryEditor.close();
     render();
   });
+
+  /** 从树根往下到指定节点的路径（用来展开） */
+  function pathFromTree(data, nodeId) {
+    const path = [];
+    let cur = data.categories.find(c => c.id === nodeId);
+    while (cur && cur.parentId) {
+      path.unshift(cur.id);
+      cur = data.categories.find(c => c.id === cur.parentId);
+    }
+    return path;
+  }
 
   cDelete.addEventListener('click', () => {
     if (!editingCategoryId) return;
