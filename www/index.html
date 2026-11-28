@@ -202,6 +202,16 @@
       text-align: left; cursor: pointer; margin-bottom: 8px;
     }
 
+    .entry-meta { display: flex; gap: 8px; margin-bottom: 8px; }
+    .entry-meta input {
+      padding: 10px; border: 1px solid var(--line); border-radius: 9px;
+      font-size: 14px; background: #fafafa; color: var(--text); outline: none;
+      min-width: 0;
+    }
+    .entry-meta input:focus { border-color: var(--accent); }
+    .entry-meta input[type="date"] { flex: 0 0 132px; }
+    .entry-meta input[type="text"] { flex: 1; }
+
     .calc-display { text-align: right; padding: 2px 0 8px; font-variant-numeric: tabular-nums; }
     #calc-expr {
       font-size: 40px; font-weight: 700; line-height: 1.15;
@@ -402,6 +412,11 @@
 
     <button id="sheet-account" class="entry-account">账户</button>
 
+    <div class="entry-meta">
+      <input type="date" id="entry-date">
+      <input type="text" id="entry-note" placeholder="备注（可选）" autocomplete="off">
+    </div>
+
     <div class="calc-display">
       <div id="calc-expr">0</div>
       <div id="calc-result"></div>
@@ -467,6 +482,12 @@
     </label>
     <label>金额（元）
       <input id="tf-amount" type="text" inputmode="decimal" placeholder="0.00" autocomplete="off">
+    </label>
+    <label>日期
+      <input id="tf-date" type="date">
+    </label>
+    <label>备注
+      <input id="tf-note" type="text" placeholder="可选" autocomplete="off">
     </label>
     <div class="actions">
       <button id="tf-cancel">取消</button>
@@ -1955,6 +1976,10 @@
     }
     entryExpr = '0';
 
+    // 日期默认今天，备注清空
+    document.getElementById('entry-date').value = todayStr();
+    document.getElementById('entry-note').value = '';
+
     renderSheet();
     sheetEl.classList.add('on');
   }
@@ -2180,6 +2205,9 @@
     const sum = payments.reduce((s, p) => s + p.amount, 0);
     if (sum !== cents) { alert('分摊合计和金额对不上，重新分一下'); return; }
 
+    const dateVal = document.getElementById('entry-date').value || todayStr();
+    const noteVal = document.getElementById('entry-note').value.trim();
+
     data.txns.push({
       id: uid(),
       type: 'normal',
@@ -2187,8 +2215,8 @@
       direction: direction,
       payments: payments,
       categoryId: selectedCategoryId,
-      date: todayStr(),
-      note: '',
+      date: dateVal,
+      note: noteVal,
       createdAt: Date.now()
     });
 
@@ -2223,6 +2251,8 @@
     toSel.value = other ? other.id : data.accounts[1].id;
 
     document.getElementById('tf-amount').value = '';
+    document.getElementById('tf-date').value = todayStr();
+    document.getElementById('tf-note').value = '';
     document.getElementById('transfer').showModal();
   }
 
@@ -2246,8 +2276,8 @@
       amount: amount,
       accountId: fromId,
       toAccountId: toId,
-      date: todayStr(),
-      note: '',
+      date: document.getElementById('tf-date').value || todayStr(),
+      note: document.getElementById('tf-note').value.trim(),
       createdAt: Date.now()
     });
 
