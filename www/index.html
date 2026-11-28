@@ -145,6 +145,21 @@
       width: 100%; margin-top: 12px; padding: 12px; border: none; border-radius: 10px;
       background: transparent; color: var(--danger); font-size: 15px; cursor: pointer;
     }
+    .adjust-btn {
+      width: 100%; margin-top: 12px; padding: 12px; border: none; border-radius: 10px;
+      background: rgba(10, 132, 255, .12); color: var(--accent); font-size: 15px; cursor: pointer;
+    }
+    .adjust-info { font-size: 14px; color: var(--sub); margin: 0 0 14px; line-height: 1.6; }
+    .adjust-diff { font-size: 14px; margin: 0 0 14px; min-height: 20px; }
+    .adjust-diff.ok { color: var(--sub); }
+    .adjust-diff.bad { color: var(--accent); }
+
+    /* 备份按钮 */
+    .backup-bar { display: flex; gap: 10px; margin-top: 16px; }
+    .backup-bar button {
+      flex: 1; padding: 13px; border: none; border-radius: 11px;
+      background: #e8e8ed; color: var(--text); font-size: 15px; cursor: pointer;
+    }
 
     /* ============ 记一笔（底部面板） ============ */
     #fab {
@@ -376,6 +391,8 @@
   <!-- 右下角悬浮按钮：打开记一笔 -->
   <button id="fab" aria-label="记一笔">＋</button>
 
+  <input type="file" id="backup-file" accept=".json,application/json" hidden>
+
   <!-- 底部弹出的记账面板：在分类里选中一个分类后，点 ＋ 出现 -->
   <section id="sheet" class="sheet">
     <div class="sheet-head">
@@ -485,7 +502,22 @@
       <button data-close="account-editor">取消</button>
       <button id="a-save" class="primary">保存</button>
     </div>
+    <button id="a-adjust" class="adjust-btn" hidden>校准余额</button>
     <button id="a-delete" class="danger" hidden>删除这个账户</button>
+  </dialog>
+
+  <!-- 校准余额 -->
+  <dialog id="adjust">
+    <h2>校准余额</h2>
+    <p class="adjust-info" id="adjust-info"></p>
+    <label>我现在实际有多少钱（元）
+      <input id="adjust-amount" type="text" inputmode="decimal" placeholder="0.00" autocomplete="off">
+    </label>
+    <p class="adjust-diff" id="adjust-diff"></p>
+    <div class="actions">
+      <button id="adjust-cancel">取消</button>
+      <button id="adjust-save" class="primary">确定</button>
+    </div>
   </dialog>
 
   <!-- 分类弹窗 -->
@@ -953,6 +985,7 @@
 
     if (data.accounts.length === 0) {
       listEl.innerHTML = '<div class="empty">还没有账户<br>点右上角的 ＋ 添加第一个</div>';
+      appendBackupBar();
       return;
     }
 
@@ -975,6 +1008,26 @@
       row.addEventListener('click', () => openAccountEditor(acc));
       listEl.appendChild(row);
     }
+
+    appendBackupBar();
+  }
+
+  /** 账户列表底部的「导出 / 导入备份」按钮 */
+  function appendBackupBar() {
+    const bar = document.createElement('div');
+    bar.className = 'backup-bar';
+
+    const exp = document.createElement('button');
+    exp.textContent = '导出备份';
+    exp.addEventListener('click', exportBackup);
+
+    const imp = document.createElement('button');
+    imp.textContent = '导入备份';
+    imp.addEventListener('click', () => document.getElementById('backup-file').click());
+
+    bar.appendChild(exp);
+    bar.appendChild(imp);
+    listEl.appendChild(bar);
   }
 
   // ---------- 分类页 ----------
@@ -1521,6 +1574,7 @@
     aName.value = account ? account.name : '';
     aBalance.value = account ? (account.initialBalance / 100).toFixed(2) : '';
     aDelete.hidden = !account;
+    document.getElementById('a-adjust').hidden = !account;
     accountEditor.showModal();
   }
 
@@ -2149,6 +2203,124 @@
     saveData(data);
     document.getElementById('transfer').close();
     render();
+  });
+
+  // ---------- 校准余额 ----------
+
+  const adjustDialog = document.getElementById('adjust');
+  let adjustingAccountId = null;
+  let adjustingBookBalance = 0;
+
+  /** 打开校准弹窗：告诉用户现在账面是多少，让他填实际有多少 */
+  function openAdjust(account) {
+    adjustingAccountId = account.id;
+    const data = loadData();
+    adjustingBookBalance = accountBalance(account, data.txns);
+
+    document.getElementById('adjust-info').textContent =
+      '账面余额 ' + formatMoney(adjustingBookBalance) +
+      '。填上你实际有多少钱，差出来的部分会自动记成一笔「校准」调整。';
+
+    document.getElementById('adjust-amount').value = (adjustingBookBalance / 100).toFixed(2);
+    renderAdjustDiff();
+
+    accountEditor.close();
+    adjustDialog.showModal();
+  }
+
+  /** 实时显示「实有多少 → 差多少」 */
+  function renderAdjustDiff() {
+    const real = toCents(document.getElementById('adjust-amount').value);
+    const diff = real - adjustingBookBalance;
+    const el = document.getElementById('adjust-diff');
+
+    if (diff === 0) {
+      el.className = 'adjust-diff ok';
+      el.textContent = '和账面一致，不用调整';
+    } else {
+      el.className = 'adjust-diff bad';
+      el.textContent = '差额 ' + (diff > 0 ? '+' : '-') + formatMoney(Math.abs(diff)) +
+        '，保存后会记一笔「校准」';
+    }
+  }
+
+  document.getElementById('adjust-amount').addEventListener('input', renderAdjustDiff);
+  document.getElementById('adjust-cancel').addEventListener('click', () => adjustDialog.close());
+
+  document.getElementById('adjust-save').addEventListener('click', () => {
+    const data = loadData();
+    const account = data.accounts.find(a => a.id === adjustingAccountId);
+    if (!account) { adjustDialog.close(); return; }
+
+    const book = accountBalance(account, data.txns);
+    const real = toCents(document.getElementById('adjust-amount').value);
+    const diff = real - book;
+
+    if (diff === 0) { alert('和账面一致，不用校准'); return; }
+
+    data.txns.push({
+      id: uid(),
+      type: 'adjust',
+      amount: diff,
+      accountId: account.id,
+      date: todayStr(),
+      note: '',
+      createdAt: Date.now(),
+      beforeBalance: book
+    });
+
+    saveData(data);
+    adjustDialog.close();
+    render();
+  });
+
+  document.getElementById('a-adjust').addEventListener('click', () => {
+    const data = loadData();
+    const acc = data.accounts.find(a => a.id === editingAccountId);
+    if (acc) openAdjust(acc);
+  });
+
+  // ---------- 备份 ----------
+
+  /** 把所有数据导成一个 JSON 文件下载下来 */
+  function exportBackup() {
+    const data = loadData();
+    const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'ledgerly-backup-' + todayStr() + '.json';
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+  }
+
+  /** 从 JSON 文件恢复（会覆盖现有数据，先确认） */
+  function importBackup(file) {
+    if (!file) return;
+
+    const reader = new FileReader();
+    reader.onload = () => {
+      try {
+        const data = JSON.parse(reader.result);
+        if (!data || !Array.isArray(data.accounts)) throw new Error('不是记账备份文件');
+        if (!confirm('导入会覆盖现在所有数据，确定吗？')) return;
+
+        saveData(data);
+        alert('导入完成');
+        render();
+      } catch (err) {
+        alert('打不开这个文件：' + err.message);
+      }
+    };
+    reader.readAsText(file);
+  }
+
+  document.getElementById('backup-file').addEventListener('change', (e) => {
+    importBackup(e.target.files[0]);
+    e.target.value = ''; // 允许重复选同一个文件
   });
 
   // ---------- 记一笔的按钮绑定 ----------
