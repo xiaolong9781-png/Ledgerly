@@ -1550,8 +1550,14 @@
     let sum = 0;
     for (let i = 0; i < lastIdx; i++) sum += entryPayments[i].amount;
 
-    const rest = total - sum;
-    entryPayments[lastIdx].amount = rest > 0 ? rest : 0;
+    // 前面全是 0：用户还没开始填，新行也保持 0
+    // 只有他填了某个数（比如现金 20），才把剩下的自动补到最后一行
+    if (sum === 0) {
+      entryPayments[lastIdx].amount = 0;
+    } else {
+      const rest = total - sum;
+      entryPayments[lastIdx].amount = rest > 0 ? rest : 0;
+    }
 
     const rows = splitRows.querySelectorAll('.split-row');
     const lastInput = rows[lastIdx] ? rows[lastIdx].querySelector('input') : null;
