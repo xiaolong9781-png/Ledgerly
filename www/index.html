@@ -249,6 +249,40 @@
     }
     .split-summary { font-size: 14px; color: var(--sub); margin-bottom: 12px; }
     .split-summary.bad { color: var(--danger); }
+
+    /* ============ 流水页 ============ */
+    .month-bar {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 4px 0 10px;
+    }
+    .month-bar button {
+      border: none; background: #e8e8ed; color: var(--text);
+      width: 40px; height: 36px; border-radius: 10px; font-size: 18px; cursor: pointer;
+    }
+    .month-bar .month-label { font-size: 17px; font-weight: 600; }
+
+    .month-sum {
+      display: flex; gap: 20px; padding: 10px 14px; margin-bottom: 12px;
+      background: var(--card); border-radius: 12px; font-size: 14px; color: var(--sub);
+    }
+    .month-sum b { font-size: 17px; margin-left: 6px; font-variant-numeric: tabular-nums; }
+    .month-sum .out b { color: var(--text); }
+    .month-sum .in b { color: #34a853; }
+
+    .day-head {
+      display: flex; justify-content: space-between;
+      font-size: 13px; color: var(--sub); padding: 12px 4px 6px;
+    }
+
+    .txn {
+      display: flex; justify-content: space-between; align-items: center;
+      background: var(--card); border-radius: 11px; padding: 12px 14px; margin-bottom: 6px;
+    }
+    .txn .cat { font-size: 15px; }
+    .txn .acc { font-size: 12px; color: var(--sub); margin-top: 3px; }
+    .txn .amt { font-size: 16px; font-weight: 600; font-variant-numeric: tabular-nums; }
+    .txn .amt.out { color: var(--text); }
+    .txn .amt.in { color: #34a853; }
   </style>
 </head>
 
@@ -264,6 +298,7 @@
   <nav class="tabs">
     <button data-tab="accounts" class="active">账户</button>
     <button data-tab="categories">分类</button>
+    <button data-tab="ledger">流水</button>
   </nav>
 
   <main id="list"></main>
@@ -564,10 +599,165 @@
       pageTitle.textContent = '账户';
       fab.classList.remove('show');
       renderAccounts();
-    } else {
+    } else if (currentTab === 'categories') {
       pageTitle.textContent = '分类';
       fab.classList.add('show');
       renderCategories();
+    } else {
+      pageTitle.textContent = '流水';
+      fab.classList.remove('show');
+      renderLedger();
+    }
+  }
+
+  // ---------- 流水页 ----------
+
+  let ledgerMonth = null; // 'YYYY-MM'，当前在看哪个月
+
+  function currentMonthStr() {
+    const d = new Date();
+    return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0');
+  }
+
+  function shiftMonth(month, delta) {
+    const [y, m] = month.split('-').map(Number);
+    const d = new Date(y, m - 1 + delta, 1);
+    return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0');
+  }
+
+  function formatDateCN(dateStr) {
+    const [y, m, d] = dateStr.split('-').map(Number);
+    const dt = new Date(y, m - 1, d);
+    const week = ['日', '一', '二', '三', '四', '五', '六'][dt.getDay()];
+    return m + '月' + d + '日 周' + week;
+  }
+
+  /** 一笔账是从哪几个账户付的，多个用 + 连起来 */
+  function accountNamesOf(data, t) {
+    const names = (t.payments || []).map(p => {
+      const a = data.accounts.find(x => x.id === p.accountId);
+      return a ? a.name : '已删除';
+    });
+    return [...new Set(names)].join(' + ');
+  }
+
+  function renderLedger() {
+    const data = loadData();
+    if (!ledgerMonth) ledgerMonth = currentMonthStr();
+
+    // 顶部：月份切换
+    const bar = document.createElement('div');
+    bar.className = 'month-bar';
+
+    const prev = document.createElement('button');
+    prev.textContent = '‹';
+    prev.addEventListener('click', () => { ledgerMonth = shiftMonth(ledgerMonth, -1); render(); });
+
+    const label = document.createElement('div');
+    label.className = 'month-label';
+    const parts = ledgerMonth.split('-');
+    label.textContent = parts[0] + ' 年 ' + Number(parts[1]) + ' 月';
+
+    const next = document.createElement('button');
+    next.textContent = '›';
+    next.addEventListener('click', () => { ledgerMonth = shiftMonth(ledgerMonth, 1); render(); });
+
+    bar.appendChild(prev);
+    bar.appendChild(label);
+    bar.appendChild(next);
+    listEl.appendChild(bar);
+
+    // 这个月的普通流水
+    const list = data.txns
+      .filter(t => t.type === 'normal' && (t.date || '').startsWith(ledgerMonth))
+      .sort((a, b) => {
+        const ka = (a.date || '') + String(a.createdAt || 0).padStart(15, '0');
+        const kb = (b.date || '') + String(b.createdAt || 0).padStart(15, '0');
+        return kb.localeCompare(ka);
+      });
+
+    // 月合计
+    let outSum = 0;
+    let inSum = 0;
+    for (const t of list) {
+      if (t.direction === 'in') inSum += t.amount;
+      else outSum += t.amount;
+    }
+
+    const sum = document.createElement('div');
+    sum.className = 'month-sum';
+    sum.innerHTML = '<span class="out">支出<b></b></span><span class="in">收入<b></b></span>';
+    sum.querySelector('.out b').textContent = formatMoney(outSum);
+    sum.querySelector('.in b').textContent = formatMoney(inSum);
+    listEl.appendChild(sum);
+
+    if (list.length === 0) {
+      const empty = document.createElement('div');
+      empty.className = 'empty';
+      empty.textContent = '这个月还没有记账';
+      listEl.appendChild(empty);
+      return;
+    }
+
+    // 按日期分组，日期从近到远
+    const groups = new Map();
+    for (const t of list) {
+      const d = t.date || '';
+      if (!groups.has(d)) groups.set(d, []);
+      groups.get(d).push(t);
+    }
+
+    for (const entry of groups) {
+      const date = entry[0];
+      const items = entry[1];
+
+      const head = document.createElement('div');
+      head.className = 'day-head';
+
+      const left = document.createElement('span');
+      left.textContent = formatDateCN(date);
+
+      let dayOut = 0;
+      let dayIn = 0;
+      for (const t of items) {
+        if (t.direction === 'in') dayIn += t.amount;
+        else dayOut += t.amount;
+      }
+
+      const right = document.createElement('span');
+      const bits = [];
+      if (dayOut) bits.push('-' + formatMoney(dayOut));
+      if (dayIn) bits.push('+' + formatMoney(dayIn));
+      right.textContent = bits.join('  ');
+
+      head.appendChild(left);
+      head.appendChild(right);
+      listEl.appendChild(head);
+
+      for (const t of items) {
+        const row = document.createElement('div');
+        row.className = 'txn';
+
+        const leftEl = document.createElement('div');
+        const cat = document.createElement('div');
+        cat.className = 'cat';
+        cat.textContent = categoryPath(data, t.categoryId);
+
+        const acc = document.createElement('div');
+        acc.className = 'acc';
+        acc.textContent = accountNamesOf(data, t);
+
+        leftEl.appendChild(cat);
+        leftEl.appendChild(acc);
+
+        const amt = document.createElement('div');
+        amt.className = 'amt ' + (t.direction === 'in' ? 'in' : 'out');
+        amt.textContent = (t.direction === 'in' ? '+' : '-') + formatMoney(t.amount);
+
+        row.appendChild(leftEl);
+        row.appendChild(amt);
+        listEl.appendChild(row);
+      }
     }
   }
 
