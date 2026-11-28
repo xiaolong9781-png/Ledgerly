@@ -341,6 +341,17 @@
       border: none; background: transparent; color: var(--accent);
       font-size: 16px; line-height: 1; cursor: pointer; padding: 0;
     }
+    .filter-search {
+      display: block; width: 100%; padding: 10px 12px; margin-bottom: 10px;
+      border: 1px solid var(--line); border-radius: 9px; font-size: 15px;
+      background: #fafafa; color: var(--text); outline: none;
+    }
+    .filter-search:focus { border-color: var(--accent); }
+    .picker-row .twisty {
+      display: inline-block; width: 20px; color: var(--sub); cursor: pointer;
+      user-select: none;
+    }
+    .picker-row .label { cursor: pointer; }
   </style>
 </head>
 
@@ -453,6 +464,7 @@
       <button data-fmode="account" class="active">按账户</button>
       <button data-fmode="category">按分类</button>
     </div>
+    <input id="filter-search" class="filter-search" type="text" placeholder="搜索分类" autocomplete="off" hidden>
     <div class="picker-body" id="filter-body"></div>
     <div class="actions">
       <button id="filter-clear">清除筛选</button>
@@ -1159,6 +1171,7 @@
   let filterAccountId = null;  // 只看这个账户的流水
   let filterCategoryId = null; // 只看这个分类（含子分类）的流水
   let filterMode = 'account';  // 弹窗里当前是「按账户」还是「按分类」
+  let filterExpanded = new Set(); // 筛选弹窗里展开了哪些分类节点
 
   /** 这笔流水有没有用到这个账户 */
   function txnUsesAccount(t, accountId) {
@@ -1192,6 +1205,11 @@
       b.classList.toggle('active', b.dataset.fmode === filterMode);
     }
 
+    // 搜索框只在「按分类」时出现
+    const search = document.getElementById('filter-search');
+    search.hidden = filterMode !== 'category';
+    const keyword = filterMode === 'category' ? search.value.trim() : '';
+
     if (filterMode === 'account') {
       if (data.accounts.length === 0) {
         body.innerHTML = '<div class="empty" style="padding:20px">还没有账户</div>';
@@ -1210,28 +1228,72 @@
         });
         body.appendChild(row);
       }
-    } else {
-      walkFilterCategories(data, null, 0, body);
+      return;
     }
+
+    // 按分类：有关键字就平铺搜索结果，没有就显示可折叠的树
+    if (keyword) {
+      const hits = data.categories.filter(c => c.name.includes(keyword));
+      if (hits.length === 0) {
+        body.innerHTML = '<div class="empty" style="padding:20px">没有匹配的分类</div>';
+        return;
+      }
+      for (const c of hits) {
+        const row = document.createElement('div');
+        row.className = 'picker-row';
+        if (c.id === filterCategoryId) row.classList.add('sel');
+        row.textContent = categoryPath(data, c.id);
+        row.addEventListener('click', () => {
+          filterCategoryId = c.id;
+          filterAccountId = null;
+          document.getElementById('filter').close();
+          render();
+        });
+        body.appendChild(row);
+      }
+      return;
+    }
+
+    walkFilterCategories(data, null, 0, body);
   }
 
+  /** 筛选弹窗里的分类树：默认折叠，点左边的小三角展开 */
   function walkFilterCategories(data, parentId, depth, container) {
     for (const node of childrenOf(data, parentId)) {
+      const kids = childrenOf(data, node.id);
+      const open = filterExpanded.has(node.id);
+
       const row = document.createElement('div');
       row.className = 'picker-row';
       if (node.id === filterCategoryId) row.classList.add('sel');
       row.style.paddingLeft = (12 + depth * 18) + 'px';
-      row.textContent = node.name;
 
-      row.addEventListener('click', () => {
+      const twisty = document.createElement('span');
+      twisty.className = 'twisty';
+      twisty.textContent = kids.length ? (open ? '▾' : '▸') : '·';
+      twisty.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (!kids.length) return;
+        if (open) filterExpanded.delete(node.id);
+        else filterExpanded.add(node.id);
+        renderFilter();
+      });
+
+      const label = document.createElement('span');
+      label.className = 'label';
+      label.textContent = node.name;
+      label.addEventListener('click', () => {
         filterCategoryId = node.id;
         filterAccountId = null;
         document.getElementById('filter').close();
         render();
       });
 
+      row.appendChild(twisty);
+      row.appendChild(label);
       container.appendChild(row);
-      walkFilterCategories(data, node.id, depth + 1, container);
+
+      if (open) walkFilterCategories(data, node.id, depth + 1, container);
     }
   }
 
@@ -1241,6 +1303,8 @@
       renderFilter();
     });
   }
+
+  document.getElementById('filter-search').addEventListener('input', renderFilter);
 
   document.getElementById('filter-clear').addEventListener('click', () => {
     filterAccountId = null;
