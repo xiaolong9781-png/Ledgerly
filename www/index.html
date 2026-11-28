@@ -226,6 +226,29 @@
     .picker-row:hover { background: #f0f0f5; }
     .picker-row.sel { background: rgba(10, 132, 255, .12); color: var(--accent); font-weight: 600; }
     .picker-row.lv1 { font-weight: 600; }
+
+    /* 分摊弹窗 */
+    .split-rows { margin-bottom: 10px; }
+    .split-row { display: flex; gap: 8px; align-items: center; margin-bottom: 8px; }
+    .split-row select {
+      flex: 1; padding: 10px; border: 1px solid var(--line); border-radius: 9px;
+      font-size: 15px; background: #fafafa; color: var(--text);
+    }
+    .split-row input {
+      width: 110px; padding: 10px; border: 1px solid var(--line); border-radius: 9px;
+      font-size: 15px; text-align: right; background: #fafafa; color: var(--text); outline: none;
+    }
+    .split-row input:focus { border-color: var(--accent); }
+    .split-row .split-del {
+      border: none; background: #e8e8ed; color: var(--sub);
+      width: 32px; height: 32px; border-radius: 16px; font-size: 16px; cursor: pointer;
+    }
+    .split-add {
+      width: 100%; padding: 10px; border: 1px dashed var(--line); border-radius: 9px;
+      background: transparent; color: var(--sub); font-size: 14px; cursor: pointer; margin-bottom: 10px;
+    }
+    .split-summary { font-size: 14px; color: var(--sub); margin-bottom: 12px; }
+    .split-summary.bad { color: var(--danger); }
   </style>
 </head>
 
@@ -282,6 +305,18 @@
     <div class="picker-body" id="picker-body"></div>
     <div class="actions">
       <button id="picker-close">取消</button>
+    </div>
+  </dialog>
+
+  <!-- 分摊弹窗：一笔账用几个账户付 -->
+  <dialog id="split">
+    <h2 id="split-title">分摊</h2>
+    <div class="split-rows" id="split-rows"></div>
+    <button id="split-add" class="split-add">＋ 添加账户</button>
+    <div class="split-summary" id="split-summary"></div>
+    <div class="actions">
+      <button id="split-cancel">取消</button>
+      <button id="split-ok" class="primary">确定</button>
     </div>
   </dialog>
 
@@ -968,8 +1003,9 @@
 
   // 正在记的这笔账的临时状态，关掉面板就没了（不存数据库）
   let selectedCategoryId = null; // 分类页里点选中的那个分类 —— 记账就记在它上面
-  let entryAccountId = null;     // 从哪个账户出/进
+  let entryAccountId = null;     // 只有一个账户时，从哪个账户出/进
   let entryExpr = '0';           // 金额算式，比如 "35" 或 "100+40"
+  let entryPayments = [];        // 分摊明细：[{ accountId, amount（分） }]，空表示不分摊
 
   // 数字键盘的键，3 列 4 行
   const KEYS = ['7', '8', '9', '4', '5', '6', '1', '2', '3', '.', '0', 'back'];
@@ -1037,10 +1073,18 @@
 
     sheetPath.textContent = selectedCategoryId ? categoryPath(data, selectedCategoryId) : '未选择分类';
 
-    const acc = data.accounts.find(a => a.id === entryAccountId);
-    sheetAccountBtn.textContent = acc
-      ? '账户：' + acc.name + '　' + formatMoney(accountBalance(acc, data.txns))
-      : '选择账户';
+    // 有分摊就显示「现金 100.00 + 微信 40.00」，否则显示单账户
+    if (entryPayments.length > 1) {
+      sheetAccountBtn.textContent = '分摊：' + entryPayments.map(p => {
+        const a = data.accounts.find(x => x.id === p.accountId);
+        return (a ? a.name : '已删除账户') + ' ' + formatMoney(p.amount);
+      }).join(' + ');
+    } else {
+      const acc = data.accounts.find(a => a.id === entryAccountId);
+      sheetAccountBtn.textContent = acc
+        ? '账户：' + acc.name + '　' + formatMoney(accountBalance(acc, data.txns))
+        : '选择账户';
+    }
 
     // 主显示永远是算式原文，让人看得见自己敲了什么
     calcExprEl.textContent = entryExpr || '0';
@@ -1099,7 +1143,127 @@
   function closeSheet() {
     sheetEl.classList.remove('on');
     entryExpr = '0';
+    entryPayments = [];
   }
+
+  // ---------- 多账户分摊 ----------
+
+  const splitDialog = document.getElementById('split');
+  const splitRows = document.getElementById('split-rows');
+  const splitSummary = document.getElementById('split-summary');
+
+  /** 打开分摊弹窗 */
+  function openSplit() {
+    const v = evalExpr(entryExpr);
+    if (v === null || v <= 0) { alert('先输入金额，再分摊'); return; }
+
+    const data = loadData();
+    if (data.accounts.length === 0) { alert('先去加一个资金账户'); return; }
+
+    const total = Math.round(v * 100);
+    const sum = entryPayments.reduce((s, p) => s + p.amount, 0);
+
+    // 已有分摊且合计刚好等于总额，就沿用；否则重置成「一个账户付全部」
+    if (entryPayments.length === 0 || sum !== total) {
+      entryPayments = [{ accountId: entryAccountId || data.accounts[0].id, amount: total }];
+    }
+
+    document.getElementById('split-title').textContent = '分摊 ' + formatMoney(total);
+    renderSplit();
+    splitDialog.showModal();
+  }
+
+  /** 重画分摊的每一行 */
+  function renderSplit() {
+    const data = loadData();
+    splitRows.innerHTML = '';
+
+    entryPayments.forEach((p, idx) => {
+      const row = document.createElement('div');
+      row.className = 'split-row';
+
+      const sel = document.createElement('select');
+      for (const a of data.accounts) {
+        const opt = document.createElement('option');
+        opt.value = a.id;
+        opt.textContent = a.name;
+        if (a.id === p.accountId) opt.selected = true;
+        sel.appendChild(opt);
+      }
+      sel.addEventListener('change', () => {
+        p.accountId = sel.value;
+        renderSplitSummary();
+      });
+
+      const inp = document.createElement('input');
+      inp.type = 'text';
+      inp.inputMode = 'decimal';
+      inp.value = (p.amount / 100).toFixed(2);
+      inp.addEventListener('input', () => {
+        p.amount = toCents(inp.value);
+        renderSplitSummary();
+      });
+
+      const del = document.createElement('button');
+      del.className = 'split-del';
+      del.textContent = '×';
+      del.addEventListener('click', () => {
+        if (entryPayments.length <= 1) { alert('至少留一个账户'); return; }
+        entryPayments.splice(idx, 1);
+        renderSplit();
+      });
+
+      row.appendChild(sel);
+      row.appendChild(inp);
+      row.appendChild(del);
+      splitRows.appendChild(row);
+    });
+
+    renderSplitSummary();
+  }
+
+  /** 底部那行「已分配 / 共多少」 */
+  function renderSplitSummary() {
+    const v = evalExpr(entryExpr);
+    const total = v === null ? 0 : Math.round(v * 100);
+    const sum = entryPayments.reduce((s, p) => s + p.amount, 0);
+    const diff = total - sum;
+
+    splitSummary.classList.toggle('bad', diff !== 0);
+
+    if (diff === 0) {
+      splitSummary.textContent = '已分配 ' + formatMoney(sum) + ' / 共 ' + formatMoney(total);
+    } else if (diff > 0) {
+      splitSummary.textContent = '还差 ' + formatMoney(diff) + ' 没分配（共 ' + formatMoney(total) + '）';
+    } else {
+      splitSummary.textContent = '多出 ' + formatMoney(-diff) + '（共 ' + formatMoney(total) + '）';
+    }
+  }
+
+  document.getElementById('split-add').addEventListener('click', () => {
+    const data = loadData();
+    if (data.accounts.length === 0) return;
+    entryPayments.push({ accountId: data.accounts[0].id, amount: 0 });
+    renderSplit();
+  });
+
+  document.getElementById('split-cancel').addEventListener('click', () => {
+    entryPayments = []; // 取消就回到「一个账户付全部」
+    splitDialog.close();
+    renderSheet();
+  });
+
+  document.getElementById('split-ok').addEventListener('click', () => {
+    const v = evalExpr(entryExpr);
+    const total = v === null ? 0 : Math.round(v * 100);
+    const sum = entryPayments.reduce((s, p) => s + p.amount, 0);
+
+    if (sum !== total) { alert('分摊合计必须正好等于总额'); return; }
+    if (entryPayments.some(p => p.amount <= 0)) { alert('每个账户的金额要大于 0'); return; }
+
+    splitDialog.close();
+    renderSheet();
+  });
 
   /** 打开「选账户」弹窗 */
   function openAccountPicker() {
@@ -1144,12 +1308,20 @@
     const root = rootOf(data, selectedCategoryId);
     const direction = root && root.direction === 'in' ? 'in' : 'out';
 
+    // 有分摊用分摊，没有就是「一个账户付全部」
+    const payments = entryPayments.length
+      ? entryPayments.map(p => ({ accountId: p.accountId, amount: p.amount }))
+      : [{ accountId: entryAccountId, amount: cents }];
+
+    const sum = payments.reduce((s, p) => s + p.amount, 0);
+    if (sum !== cents) { alert('分摊合计和金额对不上，重新分一下'); return; }
+
     data.txns.push({
       id: uid(),
       type: 'normal',
       amount: cents,
       direction: direction,
-      payments: [{ accountId: entryAccountId, amount: cents }],
+      payments: payments,
       categoryId: selectedCategoryId,
       date: todayStr(),
       note: '',
@@ -1165,7 +1337,7 @@
 
   document.getElementById('fab').addEventListener('click', openSheet);
   document.getElementById('sheet-close').addEventListener('click', closeSheet);
-  sheetAccountBtn.addEventListener('click', openAccountPicker);
+  sheetAccountBtn.addEventListener('click', openSplit);
   document.getElementById('sheet-save').addEventListener('click', saveSheet);
   document.getElementById('picker-close').addEventListener('click', () => picker.close());
   document.getElementById('sheet-eq').addEventListener('click', pressEq);
