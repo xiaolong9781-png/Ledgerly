@@ -33,11 +33,6 @@
       padding: 20px 20px 8px;
     }
     header h1 { font-size: 26px; margin: 0; letter-spacing: 1px; }
-    #btn-add {
-      width: 44px; height: 44px; border-radius: 22px; border: none;
-      background: var(--accent); color: #fff; font-size: 26px; line-height: 1;
-      cursor: pointer;
-    }
 
     /* 顶部页签：账户 / 分类 */
     .tabs { display: flex; gap: 8px; padding: 0 20px 12px; }
@@ -414,7 +409,6 @@
        ============================================================ -->
   <header>
     <h1 id="page-title">账户</h1>
-    <button id="btn-add" aria-label="添加">＋</button>
   </header>
 
   <nav class="tabs">
@@ -834,7 +828,6 @@
 
   const listEl = document.getElementById('list');
   const pageTitle = document.getElementById('page-title');
-  const btnAdd = document.getElementById('btn-add');
 
   let currentTab = 'accounts';   // accounts | categories
   let currentTreeId = null;      // 当前选中的分类树
@@ -848,7 +841,7 @@
 
     if (currentTab === 'accounts') {
       pageTitle.textContent = '账户';
-      fab.classList.remove('show');
+      fab.classList.add('show');
       renderAccounts();
     } else if (currentTab === 'categories') {
       pageTitle.textContent = '分类';
@@ -1920,18 +1913,6 @@
       render();
     });
   }
-
-  btnAdd.addEventListener('click', () => {
-    if (currentTab === 'accounts') {
-      openAccountEditor(null);
-    } else {
-      // 分类页：转账树加账户，其他树加大类
-      const data = loadData();
-      const tree = data.categories.find(c => c.id === currentTreeId);
-      if (tree && tree.direction === 'transfer') openAccountEditor(null);
-      else openCategoryEditor(null, currentTreeId);
-    }
-  });
 
   for (const btn of document.querySelectorAll('[data-dir]')) {
     btn.addEventListener('click', () => {
@@ -3094,7 +3075,14 @@
 
   // ---------- 记一笔的按钮绑定 ----------
 
-  document.getElementById('fab').addEventListener('click', openSheet);
+  document.getElementById('fab').addEventListener('click', () => {
+    if (currentTab === 'accounts') {
+      openAccountEditor(null);
+    } else if (currentTab === 'categories') {
+      openSheet();
+    }
+    // 流水和统计页不显示这个按钮，这里不用处理
+  });
   document.getElementById('sheet-close').addEventListener('click', closeSheet);
   sheetAccountBtn.addEventListener('click', openSplit);
   document.getElementById('sheet-save').addEventListener('click', saveSheet);
