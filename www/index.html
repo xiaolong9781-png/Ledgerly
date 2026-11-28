@@ -347,6 +347,15 @@
       font-size: 14px; margin-bottom: 5px;
     }
     .stat-row .line span:last-child { font-variant-numeric: tabular-nums; color: var(--sub); }
+    /* 校准块单独一种底色，跟上下白底的支出/收入明显分开 */
+    .stat-block.adjust {
+      background: #fff7e6;
+      border: 1px solid #f0dca8;
+      border-radius: 12px;
+      padding: 12px 14px;
+    }
+    .stat-block.adjust .stat-title span,
+    .stat-block.adjust .stat-title b { color: #b26a00; }
     .bar { height: 8px; border-radius: 4px; background: #e8e8ed; overflow: hidden; }
     .bar i { display: block; height: 100%; background: var(--accent); border-radius: 4px; }
     .bar.in i { background: #34a853; }
@@ -1457,7 +1466,7 @@
     for (const t of list) total += t.amount;
 
     const block = document.createElement('div');
-    block.className = 'stat-block';
+    block.className = 'stat-block adjust';
 
     const head = document.createElement('div');
     head.className = 'stat-title';
