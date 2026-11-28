@@ -153,6 +153,7 @@
     .adjust-diff { font-size: 14px; margin: 0 0 14px; min-height: 20px; }
     .adjust-diff.ok { color: var(--sub); }
     .adjust-diff.bad { color: var(--accent); }
+    .txn-cat-line { font-size: 14px; color: var(--sub); margin: 0 0 14px; line-height: 1.5; }
 
     /* 备份按钮 */
     .backup-bar { display: flex; gap: 10px; margin-top: 16px; }
@@ -512,11 +513,34 @@
       <button data-fmode="category">按分类</button>
     </div>
     <input id="filter-search" class="filter-search" type="text" placeholder="搜索分类" autocomplete="off" hidden>
+    <input id="filter-note" class="filter-search" type="text" placeholder="按备注搜索" autocomplete="off">
     <div class="picker-body" id="filter-body"></div>
     <div class="actions">
       <button id="filter-clear">清除筛选</button>
       <button id="filter-close">关闭</button>
     </div>
+  </dialog>
+
+  <!-- 编辑一笔流水 -->
+  <dialog id="txn-edit">
+    <h2>编辑这笔</h2>
+    <p class="txn-cat-line" id="txn-cat-line"></p>
+
+    <label>金额（元）
+      <input id="txn-amount" type="text" inputmode="decimal" autocomplete="off">
+    </label>
+    <label>日期
+      <input id="txn-date" type="date">
+    </label>
+    <label>备注
+      <input id="txn-note" type="text" placeholder="可选" autocomplete="off">
+    </label>
+
+    <div class="actions">
+      <button id="txn-cancel">取消</button>
+      <button id="txn-save" class="primary">保存</button>
+    </div>
+    <button id="txn-delete" class="danger">删除这笔</button>
   </dialog>
 
   <!-- 账户弹窗 -->
@@ -870,20 +894,25 @@
     fbtn.addEventListener('click', openFilter);
     fbar.appendChild(fbtn);
 
-    if (filterAccountId || filterCategoryId) {
+    if (filterAccountId || filterCategoryId || filterNote) {
       const tag = document.createElement('span');
       tag.className = 'filter-tag';
 
-      const name = filterAccountId
-        ? ((data.accounts.find(a => a.id === filterAccountId) || {}).name || '已删除账户')
-        : categoryPath(data, filterCategoryId);
-      tag.textContent = '筛选：' + name;
+      const bits = [];
+      if (filterAccountId) {
+        bits.push((data.accounts.find(a => a.id === filterAccountId) || {}).name || '已删除账户');
+      }
+      if (filterCategoryId) bits.push(categoryPath(data, filterCategoryId));
+      if (filterNote) bits.push('备注含「' + filterNote + '」');
+      tag.textContent = '筛选：' + bits.join(' + ');
 
       const x = document.createElement('button');
       x.textContent = '×';
       x.addEventListener('click', () => {
         filterAccountId = null;
         filterCategoryId = null;
+        filterNote = '';
+        document.getElementById('filter-note').value = '';
         render();
       });
       tag.appendChild(x);
@@ -897,6 +926,7 @@
 
     if (filterAccountId) list = list.filter(t => txnUsesAccount(t, filterAccountId));
     if (filterCategoryId) list = list.filter(t => t.type === 'normal' && isUnder(data, t.categoryId, filterCategoryId));
+    if (filterNote) list = list.filter(t => (t.note || '').includes(filterNote));
 
     list.sort((a, b) => {
       const ka = (a.date || '') + String(a.createdAt || 0).padStart(15, '0');
@@ -999,6 +1029,8 @@
           amt.className = 'amt ' + (t.direction === 'in' ? 'in' : 'out');
           amt.textContent = (t.direction === 'in' ? '+' : '-') + formatMoney(t.amount);
         }
+
+        row.addEventListener('click', () => openTxnEdit(t));
 
         leftEl.appendChild(cat);
         leftEl.appendChild(acc);
@@ -1256,6 +1288,7 @@
   let filterCategoryId = null; // 只看这个分类（含子分类）的流水
   let filterMode = 'account';  // 弹窗里当前是「按账户」还是「按分类」
   let filterExpanded = new Set(); // 筛选弹窗里展开了哪些分类节点
+  let filterNote = '';            // 按备注搜索的关键字
 
   /** 这笔流水有没有用到这个账户 */
   function txnUsesAccount(t, accountId) {
@@ -1276,6 +1309,7 @@
   }
 
   function openFilter() {
+    document.getElementById('filter-note').value = filterNote;
     renderFilter();
     document.getElementById('filter').showModal();
   }
@@ -1389,6 +1423,11 @@
   }
 
   document.getElementById('filter-search').addEventListener('input', renderFilter);
+
+  document.getElementById('filter-note').addEventListener('input', (e) => {
+    filterNote = e.target.value.trim();
+    render();
+  });
 
   document.getElementById('filter-clear').addEventListener('click', () => {
     filterAccountId = null;
@@ -2412,6 +2451,87 @@
   document.getElementById('backup-file').addEventListener('change', (e) => {
     importBackup(e.target.files[0]);
     e.target.value = ''; // 允许重复选同一个文件
+  });
+
+  // ---------- 编辑 / 删除流水 ----------
+
+  let editingTxnId = null;
+
+  function openTxnEdit(t) {
+    editingTxnId = t.id;
+    const data = loadData();
+
+    const line = document.getElementById('txn-cat-line');
+    if (t.type === 'transfer') {
+      const from = data.accounts.find(a => a.id === t.accountId);
+      const to = data.accounts.find(a => a.id === t.toAccountId);
+      line.textContent = '转账：' + (from ? from.name : '已删除') + ' → ' + (to ? to.name : '已删除');
+    } else if (t.type === 'adjust') {
+      const a = data.accounts.find(x => x.id === t.accountId);
+      line.textContent = '校准：' + (a ? a.name : '已删除');
+    } else {
+      line.textContent = categoryPath(data, t.categoryId) + '　' + accountNamesOf(data, t);
+    }
+
+    document.getElementById('txn-amount').value = (t.amount / 100).toFixed(2);
+    document.getElementById('txn-date').value = t.date || todayStr();
+    document.getElementById('txn-note').value = t.note || '';
+
+    document.getElementById('txn-edit').showModal();
+  }
+
+  /** 总额从 oldTotal 改成 newTotal，各账户按原来的比例重新分 */
+  function scalePayments(payments, oldTotal, newTotal) {
+    if (!payments || payments.length === 0) return [];
+    if (payments.length === 1) return [{ accountId: payments[0].accountId, amount: newTotal }];
+    if (oldTotal === 0) return payments.map(p => ({ accountId: p.accountId, amount: 0 }));
+
+    let allocated = 0;
+    return payments.map((p, i) => {
+      if (i === payments.length - 1) {
+        return { accountId: p.accountId, amount: newTotal - allocated };
+      }
+      const v = Math.round((newTotal * p.amount) / oldTotal);
+      allocated += v;
+      return { accountId: p.accountId, amount: v };
+    });
+  }
+
+  document.getElementById('txn-cancel').addEventListener('click', () => {
+    document.getElementById('txn-edit').close();
+  });
+
+  document.getElementById('txn-save').addEventListener('click', () => {
+    const data = loadData();
+    const t = data.txns.find(x => x.id === editingTxnId);
+    if (!t) { document.getElementById('txn-edit').close(); return; }
+
+    const cents = toCents(document.getElementById('txn-amount').value);
+    if (cents <= 0) { alert('金额要大于 0'); return; }
+
+    const oldAmount = t.amount;
+    t.amount = cents;
+    t.date = document.getElementById('txn-date').value || todayStr();
+    t.note = document.getElementById('txn-note').value.trim();
+
+    if (t.type === 'normal' && cents !== oldAmount) {
+      t.payments = scalePayments(t.payments, oldAmount, cents);
+    }
+
+    saveData(data);
+    document.getElementById('txn-edit').close();
+    render();
+  });
+
+  document.getElementById('txn-delete').addEventListener('click', () => {
+    if (!confirm('删掉这笔？删了就找不回来了')) return;
+
+    const data = loadData();
+    data.txns = data.txns.filter(x => x.id !== editingTxnId);
+    saveData(data);
+
+    document.getElementById('txn-edit').close();
+    render();
   });
 
   // ---------- 记一笔的按钮绑定 ----------
