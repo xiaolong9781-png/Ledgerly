@@ -526,9 +526,16 @@
     <h2>编辑这笔</h2>
     <p class="txn-cat-line" id="txn-cat-line"></p>
 
-    <label>金额（元）
-      <input id="txn-amount" type="text" inputmode="decimal" autocomplete="off">
-    </label>
+    <div id="txn-payments" class="split-rows"></div>
+    <button id="txn-add-pay" class="split-add">＋ 添加账户</button>
+    <p class="split-summary" id="txn-sum"></p>
+
+    <div id="txn-amount-wrap">
+      <label>金额（元）
+        <input id="txn-amount" type="text" inputmode="decimal" autocomplete="off">
+      </label>
+    </div>
+
     <label>日期
       <input id="txn-date" type="date">
     </label>
@@ -2456,10 +2463,13 @@
   // ---------- 编辑 / 删除流水 ----------
 
   let editingTxnId = null;
+  let editPayments = [];   // 编辑时的分摊明细
+  let editIsNormal = true; // 这笔是不是普通记账（转账、校准只改金额）
 
   function openTxnEdit(t) {
     editingTxnId = t.id;
     const data = loadData();
+    editIsNormal = t.type === 'normal';
 
     const line = document.getElementById('txn-cat-line');
     if (t.type === 'transfer') {
@@ -2470,32 +2480,91 @@
       const a = data.accounts.find(x => x.id === t.accountId);
       line.textContent = '校准：' + (a ? a.name : '已删除');
     } else {
-      line.textContent = categoryPath(data, t.categoryId) + '　' + accountNamesOf(data, t);
+      line.textContent = categoryPath(data, t.categoryId);
+      editPayments = (t.payments || []).map(p => ({ accountId: p.accountId, amount: p.amount }));
     }
 
-    document.getElementById('txn-amount').value = (t.amount / 100).toFixed(2);
+    // 普通记账显示分摊行，其它只显示一个金额
+    document.getElementById('txn-payments').hidden = !editIsNormal;
+    document.getElementById('txn-add-pay').hidden = !editIsNormal;
+    document.getElementById('txn-sum').hidden = !editIsNormal;
+    document.getElementById('txn-amount-wrap').hidden = editIsNormal;
+
+    if (editIsNormal) {
+      renderEditPayments();
+    } else {
+      document.getElementById('txn-amount').value = (t.amount / 100).toFixed(2);
+    }
+
     document.getElementById('txn-date').value = t.date || todayStr();
     document.getElementById('txn-note').value = t.note || '';
 
     document.getElementById('txn-edit').showModal();
   }
 
-  /** 总额从 oldTotal 改成 newTotal，各账户按原来的比例重新分 */
-  function scalePayments(payments, oldTotal, newTotal) {
-    if (!payments || payments.length === 0) return [];
-    if (payments.length === 1) return [{ accountId: payments[0].accountId, amount: newTotal }];
-    if (oldTotal === 0) return payments.map(p => ({ accountId: p.accountId, amount: 0 }));
+  /** 编辑弹窗里把每个账户的分摊画出来 */
+  function renderEditPayments() {
+    const data = loadData();
+    const box = document.getElementById('txn-payments');
+    box.innerHTML = '';
 
-    let allocated = 0;
-    return payments.map((p, i) => {
-      if (i === payments.length - 1) {
-        return { accountId: p.accountId, amount: newTotal - allocated };
+    editPayments.forEach((p, idx) => {
+      const row = document.createElement('div');
+      row.className = 'split-row';
+
+      const sel = document.createElement('select');
+      for (const a of data.accounts) {
+        const opt = document.createElement('option');
+        opt.value = a.id;
+        opt.textContent = a.name;
+        if (a.id === p.accountId) opt.selected = true;
+        sel.appendChild(opt);
       }
-      const v = Math.round((newTotal * p.amount) / oldTotal);
-      allocated += v;
-      return { accountId: p.accountId, amount: v };
+      sel.addEventListener('change', () => { p.accountId = sel.value; });
+
+      const inp = document.createElement('input');
+      inp.type = 'text';
+      inp.inputMode = 'decimal';
+      inp.value = (p.amount / 100).toFixed(2);
+      inp.addEventListener('input', () => {
+        p.amount = toCents(inp.value);
+        renderEditSum();
+      });
+
+      const del = document.createElement('button');
+      del.className = 'split-del';
+      del.textContent = '×';
+      del.addEventListener('click', () => {
+        if (editPayments.length <= 1) { alert('至少留一个账户'); return; }
+        editPayments.splice(idx, 1);
+        renderEditPayments();
+      });
+
+      row.appendChild(sel);
+      row.appendChild(inp);
+      row.appendChild(del);
+      box.appendChild(row);
     });
+
+    renderEditSum();
   }
+
+  function renderEditSum() {
+    let sum = 0;
+    for (const p of editPayments) sum += p.amount;
+    document.getElementById('txn-sum').textContent = '合计 ' + formatMoney(sum);
+  }
+
+  document.getElementById('txn-add-pay').addEventListener('click', () => {
+    const data = loadData();
+    if (data.accounts.length === 0) return;
+
+    const used = new Set(editPayments.map(p => p.accountId));
+    const free = data.accounts.find(a => !used.has(a.id));
+
+    editPayments.push({ accountId: free ? free.id : data.accounts[0].id, amount: 0 });
+    renderEditPayments();
+  });
 
   document.getElementById('txn-cancel').addEventListener('click', () => {
     document.getElementById('txn-edit').close();
@@ -2506,17 +2575,23 @@
     const t = data.txns.find(x => x.id === editingTxnId);
     if (!t) { document.getElementById('txn-edit').close(); return; }
 
-    const cents = toCents(document.getElementById('txn-amount').value);
-    if (cents <= 0) { alert('金额要大于 0'); return; }
+    if (editIsNormal) {
+      let sum = 0;
+      for (const p of editPayments) sum += p.amount;
 
-    const oldAmount = t.amount;
-    t.amount = cents;
+      if (sum <= 0) { alert('金额要大于 0'); return; }
+      if (editPayments.some(p => p.amount <= 0)) { alert('每个账户的金额都要大于 0'); return; }
+
+      t.payments = editPayments.map(p => ({ accountId: p.accountId, amount: p.amount }));
+      t.amount = sum;
+    } else {
+      const cents = toCents(document.getElementById('txn-amount').value);
+      if (cents <= 0) { alert('金额要大于 0'); return; }
+      t.amount = cents;
+    }
+
     t.date = document.getElementById('txn-date').value || todayStr();
     t.note = document.getElementById('txn-note').value.trim();
-
-    if (t.type === 'normal' && cents !== oldAmount) {
-      t.payments = scalePayments(t.payments, oldAmount, cents);
-    }
 
     saveData(data);
     document.getElementById('txn-edit').close();
