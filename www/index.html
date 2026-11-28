@@ -325,6 +325,22 @@
     .bar { height: 8px; border-radius: 4px; background: #e8e8ed; overflow: hidden; }
     .bar i { display: block; height: 100%; background: var(--accent); border-radius: 4px; }
     .bar.in i { background: #34a853; }
+
+    /* 流水筛选 */
+    .filter-bar { display: flex; align-items: center; gap: 8px; padding: 0 2px 10px; }
+    .filter-btn {
+      border: none; background: #e8e8ed; color: var(--text);
+      padding: 7px 14px; border-radius: 9px; font-size: 14px; cursor: pointer;
+    }
+    .filter-tag {
+      display: inline-flex; align-items: center; gap: 6px;
+      background: rgba(10, 132, 255, .12); color: var(--accent);
+      padding: 6px 10px; border-radius: 9px; font-size: 14px;
+    }
+    .filter-tag button {
+      border: none; background: transparent; color: var(--accent);
+      font-size: 16px; line-height: 1; cursor: pointer; padding: 0;
+    }
   </style>
 </head>
 
@@ -427,6 +443,20 @@
     <div class="actions">
       <button id="tf-cancel">取消</button>
       <button id="tf-save" class="primary">保存</button>
+    </div>
+  </dialog>
+
+  <!-- 筛选 -->
+  <dialog id="filter">
+    <h2>筛选</h2>
+    <div class="picker-trees" id="filter-tabs">
+      <button data-fmode="account" class="active">按账户</button>
+      <button data-fmode="category">按分类</button>
+    </div>
+    <div class="picker-body" id="filter-body"></div>
+    <div class="actions">
+      <button id="filter-clear">清除筛选</button>
+      <button id="filter-close">关闭</button>
     </div>
   </dialog>
 
@@ -756,14 +786,49 @@
     bar.appendChild(next);
     listEl.appendChild(bar);
 
-    // 这个月的普通流水
-    const list = data.txns
-      .filter(t => (t.date || '').startsWith(ledgerMonth))
-      .sort((a, b) => {
-        const ka = (a.date || '') + String(a.createdAt || 0).padStart(15, '0');
-        const kb = (b.date || '') + String(b.createdAt || 0).padStart(15, '0');
-        return kb.localeCompare(ka);
+    // 筛选条
+    const fbar = document.createElement('div');
+    fbar.className = 'filter-bar';
+
+    const fbtn = document.createElement('button');
+    fbtn.className = 'filter-btn';
+    fbtn.textContent = '筛选';
+    fbtn.addEventListener('click', openFilter);
+    fbar.appendChild(fbtn);
+
+    if (filterAccountId || filterCategoryId) {
+      const tag = document.createElement('span');
+      tag.className = 'filter-tag';
+
+      const name = filterAccountId
+        ? ((data.accounts.find(a => a.id === filterAccountId) || {}).name || '已删除账户')
+        : categoryPath(data, filterCategoryId);
+      tag.textContent = '筛选：' + name;
+
+      const x = document.createElement('button');
+      x.textContent = '×';
+      x.addEventListener('click', () => {
+        filterAccountId = null;
+        filterCategoryId = null;
+        render();
       });
+      tag.appendChild(x);
+      fbar.appendChild(tag);
+    }
+
+    listEl.appendChild(fbar);
+
+    // 这个月的流水（含转账、校准）
+    let list = data.txns.filter(t => (t.date || '').startsWith(ledgerMonth));
+
+    if (filterAccountId) list = list.filter(t => txnUsesAccount(t, filterAccountId));
+    if (filterCategoryId) list = list.filter(t => t.type === 'normal' && isUnder(data, t.categoryId, filterCategoryId));
+
+    list.sort((a, b) => {
+      const ka = (a.date || '') + String(a.createdAt || 0).padStart(15, '0');
+      const kb = (b.date || '') + String(b.createdAt || 0).padStart(15, '0');
+      return kb.localeCompare(ka);
+    });
 
     // 月合计
     let outSum = 0;
@@ -1088,6 +1153,105 @@
       }
     }, true);
   }
+
+  // ---------- 流水筛选 ----------
+
+  let filterAccountId = null;  // 只看这个账户的流水
+  let filterCategoryId = null; // 只看这个分类（含子分类）的流水
+  let filterMode = 'account';  // 弹窗里当前是「按账户」还是「按分类」
+
+  /** 这笔流水有没有用到这个账户 */
+  function txnUsesAccount(t, accountId) {
+    if (t.type === 'normal') return (t.payments || []).some(p => p.accountId === accountId);
+    if (t.type === 'transfer') return t.accountId === accountId || t.toAccountId === accountId;
+    if (t.type === 'adjust') return t.accountId === accountId;
+    return false;
+  }
+
+  /** 某个分类是不是 ancestorId 自己或它的子孙 */
+  function isUnder(data, nodeId, ancestorId) {
+    let cur = data.categories.find(c => c.id === nodeId);
+    while (cur) {
+      if (cur.id === ancestorId) return true;
+      cur = cur.parentId ? data.categories.find(c => c.id === cur.parentId) : null;
+    }
+    return false;
+  }
+
+  function openFilter() {
+    renderFilter();
+    document.getElementById('filter').showModal();
+  }
+
+  function renderFilter() {
+    const data = loadData();
+    const body = document.getElementById('filter-body');
+    body.innerHTML = '';
+
+    for (const b of document.querySelectorAll('[data-fmode]')) {
+      b.classList.toggle('active', b.dataset.fmode === filterMode);
+    }
+
+    if (filterMode === 'account') {
+      if (data.accounts.length === 0) {
+        body.innerHTML = '<div class="empty" style="padding:20px">还没有账户</div>';
+        return;
+      }
+      for (const a of data.accounts) {
+        const row = document.createElement('div');
+        row.className = 'picker-row';
+        if (a.id === filterAccountId) row.classList.add('sel');
+        row.textContent = a.name;
+        row.addEventListener('click', () => {
+          filterAccountId = a.id;
+          filterCategoryId = null;
+          document.getElementById('filter').close();
+          render();
+        });
+        body.appendChild(row);
+      }
+    } else {
+      walkFilterCategories(data, null, 0, body);
+    }
+  }
+
+  function walkFilterCategories(data, parentId, depth, container) {
+    for (const node of childrenOf(data, parentId)) {
+      const row = document.createElement('div');
+      row.className = 'picker-row';
+      if (node.id === filterCategoryId) row.classList.add('sel');
+      row.style.paddingLeft = (12 + depth * 18) + 'px';
+      row.textContent = node.name;
+
+      row.addEventListener('click', () => {
+        filterCategoryId = node.id;
+        filterAccountId = null;
+        document.getElementById('filter').close();
+        render();
+      });
+
+      container.appendChild(row);
+      walkFilterCategories(data, node.id, depth + 1, container);
+    }
+  }
+
+  for (const b of document.querySelectorAll('[data-fmode]')) {
+    b.addEventListener('click', () => {
+      filterMode = b.dataset.fmode;
+      renderFilter();
+    });
+  }
+
+  document.getElementById('filter-clear').addEventListener('click', () => {
+    filterAccountId = null;
+    filterCategoryId = null;
+    document.getElementById('filter').close();
+    render();
+  });
+
+  document.getElementById('filter-close').addEventListener('click', () => {
+    document.getElementById('filter').close();
+  });
 
   // ---------- 统计页 ----------
 
