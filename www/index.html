@@ -2545,6 +2545,85 @@
     reader.readAsText(file);
   }
 
+  /**
+   * 把导入的数据合并进现有数据：同名账户/分类复用，流水追加。
+   * 导入数据用的是它自己的 id，所以要建一张映射表换过来。
+   */
+  function mergeImported(current, incoming) {
+    const accIdMap = new Map();
+    const catIdMap = new Map();
+
+    // 账户：按名字匹配
+    for (const inc of incoming.accounts) {
+      let hit = current.accounts.find(a => a.name === inc.name);
+      if (!hit) {
+        hit = {
+          id: uid(), name: inc.name, initialBalance: 0,
+          order: current.accounts.length, archived: false
+        };
+        current.accounts.push(hit);
+      }
+      accIdMap.set(inc.id, hit.id);
+    }
+
+    // 根节点：按名字匹配
+    for (const inc of incoming.categories.filter(c => c.parentId === null)) {
+      let hit = current.categories.find(c => c.parentId === null && c.name === inc.name);
+      if (!hit) {
+        hit = {
+          id: uid(), parentId: null, name: inc.name,
+          order: current.categories.length, direction: inc.direction
+        };
+        current.categories.push(hit);
+      }
+      catIdMap.set(inc.id, hit.id);
+    }
+
+    // 子节点：一层层往下匹配，保证父节点先有映射
+    let pending = incoming.categories.filter(c => c.parentId !== null);
+    let guard = 0;
+    while (pending.length > 0 && guard < 20) {
+      guard++;
+      const next = [];
+      for (const inc of pending) {
+        const newParent = catIdMap.get(inc.parentId);
+        if (!newParent) { next.push(inc); continue; }
+
+        let hit = current.categories.find(c => c.parentId === newParent && c.name === inc.name);
+        if (!hit) {
+          hit = { id: uid(), parentId: newParent, name: inc.name, order: current.categories.length };
+          current.categories.push(hit);
+        }
+        catIdMap.set(inc.id, hit.id);
+      }
+      pending = next;
+    }
+
+    // 流水：换掉 id 和账户/分类引用后追加
+    for (const t of incoming.txns) {
+      const copy = JSON.parse(JSON.stringify(t));
+      copy.id = uid();
+      copy.createdAt = Date.now() + Math.random();
+
+      if (copy.type === 'normal') {
+        copy.categoryId = catIdMap.get(copy.categoryId) || copy.categoryId;
+        copy.payments = copy.payments.map(p => ({
+          accountId: accIdMap.get(p.accountId) || p.accountId,
+          amount: p.amount
+        }));
+      } else if (copy.type === 'transfer') {
+        copy.accountId = accIdMap.get(copy.accountId) || copy.accountId;
+        copy.toAccountId = accIdMap.get(copy.toAccountId) || copy.toAccountId;
+      } else if (copy.type === 'adjust') {
+        copy.accountId = accIdMap.get(copy.accountId) || copy.accountId;
+      }
+
+      current.txns.push(copy);
+    }
+
+    return current;
+  }
+
   /** 读 Excel，转成我们的数据结构 */
   function importExcel(file) {
     const reader = new FileReader();
@@ -2561,12 +2640,20 @@
           return;
         }
 
-        const msg = '会导入 ' + result.txns.length + ' 条流水、' +
-          result.accounts.length + ' 个账户、' + result.categories.length + ' 个分类。\n' +
-          '会覆盖现在所有数据，继续吗？';
-        if (!confirm(msg)) return;
+        const current = loadData();
+        const isEmpty = current.accounts.length === 0 && current.txns.length === 0;
 
-        saveData(result);
+        if (isEmpty) {
+          if (!confirm('会导入 ' + result.txns.length + ' 条流水、' +
+            result.accounts.length + ' 个账户，继续吗？')) return;
+          saveData(result);
+        } else {
+          // 已经有数据，就追加进去（这样账单和转账可以分两次导）
+          if (!confirm('会追加 ' + result.txns.length + ' 条流水到现有数据（现在有 ' +
+            current.txns.length + ' 条），继续吗？')) return;
+          saveData(mergeImported(current, result));
+        }
+
         alert('导入完成');
         render();
       } catch (err) {
@@ -2587,6 +2674,11 @@
 
     const header = rows[0].map(c => String(c || '').trim());
     const col = (name) => header.indexOf(name);
+
+    // 有「转出账户」「转入账户」两列，说明这是转账表，走另一条路
+    if (col('转出账户') >= 0 && col('转入账户') >= 0) {
+      return convertTransferRows(rows, col);
+    }
 
     const iDate = col('日期');
     const iType = col('收支类型');
@@ -2703,6 +2795,83 @@
     }
 
     return { version: 1, accounts: accounts, categories: categories, txns: txns };
+  }
+
+  /**
+   * 转账表：日期 / 转出账户 / 转入账户 / 金额 / 备注。
+   * 生成 type=transfer 的流水，不挂分类。
+   */
+  function convertTransferRows(rows, col) {
+    const iDate = col('日期');
+    const iAmount = col('金额');
+    const iFrom = col('转出账户');
+    const iTo = col('转入账户');
+    const iNote = col('备注');
+
+    if (iDate < 0 || iAmount < 0 || iFrom < 0 || iTo < 0) {
+      throw new Error('转账表缺少「日期 / 金额 / 转出账户 / 转入账户」');
+    }
+
+    const accounts = [];
+    const accountMap = new Map();
+    const txns = [];
+
+    function ensureAccount(name) {
+      const key = String(name || '').trim() || '未指定账户';
+      if (!accountMap.has(key)) {
+        const id = 'acc-' + (accountMap.size + 1);
+        accountMap.set(key, id);
+        accounts.push({ id: id, name: key, initialBalance: 0, order: accounts.length, archived: false });
+      }
+      return accountMap.get(key);
+    }
+
+    for (let r = 1; r < rows.length; r++) {
+      const row = rows[r] || [];
+      const dateRaw = String(row[iDate] || '').trim();
+      if (!dateRaw) continue;
+
+      let date = dateRaw.slice(0, 10).replace(/\//g, '-');
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+        const num = Number(dateRaw);
+        if (Number.isFinite(num) && num > 20000) {
+          const d = new Date(Math.round((num - 25569) * 86400 * 1000));
+          date = d.toISOString().slice(0, 10);
+        } else {
+          continue;
+        }
+      }
+
+      const amountText = String(row[iAmount] || '').replace(/[^\d.\-]/g, '');
+      const amount = Math.abs(parseFloat(amountText));
+      if (!Number.isFinite(amount) || amount <= 0) continue;
+
+      const fromId = ensureAccount(row[iFrom]);
+      const toId = ensureAccount(row[iTo]);
+      if (fromId === toId) continue; // 同账户之间转没意义
+
+      txns.push({
+        id: 'imp-' + (txns.length + 1),
+        type: 'transfer',
+        amount: Math.round(amount * 100),
+        accountId: fromId,
+        toAccountId: toId,
+        date: date,
+        note: iNote >= 0 ? String(row[iNote] || '').trim() : '',
+        createdAt: txns.length + 1
+      });
+    }
+
+    return {
+      version: 1,
+      accounts: accounts,
+      categories: [
+        { id: 'tree-expense', parentId: null, name: '支出', order: 0, direction: 'out' },
+        { id: 'tree-income', parentId: null, name: '收入', order: 1, direction: 'in' },
+        { id: 'tree-transfer', parentId: null, name: '转账', order: 2, direction: 'transfer' }
+      ],
+      txns: txns
+    };
   }
 
   document.getElementById('backup-file').addEventListener('change', (e) => {
