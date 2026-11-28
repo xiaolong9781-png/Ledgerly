@@ -363,12 +363,27 @@
   function loadData() {
     try {
       const raw = localStorage.getItem(STORAGE_KEY);
-      if (!raw) return emptyData();
+
+      // 第一次打开：建一份空账本并存下来。
+      // 必须存，否则每次读都会生成一套新的随机 id，界面重建后点击全对不上。
+      if (!raw) {
+        const fresh = emptyData();
+        saveData(fresh);
+        return fresh;
+      }
+
       const data = JSON.parse(raw);
-      if (!data || !Array.isArray(data.accounts)) return emptyData();
+      if (!data || !Array.isArray(data.accounts)) {
+        const fresh = emptyData();
+        saveData(fresh);
+        return fresh;
+      }
+
       if (!Array.isArray(data.categories)) data.categories = defaultCategories();
       if (!Array.isArray(data.txns)) data.txns = [];
+
       migrate(data);
+      saveData(data); // 把升级结果落盘，保证下次读到的 id 还是这一套
       return data;
     } catch (err) {
       console.error('读取数据失败', err);
@@ -420,24 +435,24 @@
     }
   }
 
-  /** 三棵预设树：支出带七个大类，收入、转账为空 */
+  /** 三棵预设树：支出带七个大类，收入、转账为空
+   *  这里用固定 id 而不是随机 id，保证同样的数据每次读出来 id 都一样 */
   function defaultCategories() {
     const result = [];
-    let treeOrder = 0;
 
     const trees = [
-      { name: '支出', direction: 'out', children: ['衣', '食', '住', '行', '娱', '医', '杂'] },
-      { name: '收入', direction: 'in', children: [] },
-      { name: '转账', direction: 'transfer', children: [] }
+      { id: 'tree-expense', name: '支出', direction: 'out', children: ['衣', '食', '住', '行', '娱', '医', '杂'] },
+      { id: 'tree-income', name: '收入', direction: 'in', children: [] },
+      { id: 'tree-transfer', name: '转账', direction: 'transfer', children: [] }
     ];
 
-    for (const t of trees) {
-      const rootId = uid();
-      result.push({ id: rootId, parentId: null, name: t.name, order: treeOrder++, direction: t.direction });
+    trees.forEach((t, ti) => {
+      result.push({ id: t.id, parentId: null, name: t.name, order: ti, direction: t.direction });
       t.children.forEach((childName, i) => {
-        result.push({ id: uid(), parentId: rootId, name: childName, order: i });
+        result.push({ id: 'cat-' + t.id + '-' + i, parentId: t.id, name: childName, order: i });
       });
-    }
+    });
+
     return result;
   }
 
