@@ -253,15 +253,17 @@
     /* ============ 流水页 ============ */
     .month-bar {
       display: flex; align-items: center; justify-content: space-between;
-      padding: 4px 0 10px;
+      padding: 4px 0 10px; gap: 8px;
     }
     .month-bar button {
       border: none; background: #e8e8ed; color: var(--text);
       width: 40px; height: 36px; border-radius: 10px; font-size: 18px; cursor: pointer;
+      flex: none;
     }
     .month-bar .month-label {
       border: none; background: transparent; font-size: 17px; font-weight: 600;
       color: var(--text); cursor: pointer; padding: 6px 10px;
+      white-space: nowrap; flex: none;
     }
     .month-bar button:disabled { opacity: .3; cursor: default; }
 
@@ -663,13 +665,20 @@
     return m + '月' + d + '日 周' + week;
   }
 
-  /** 一笔账是从哪几个账户付的，多个用 + 连起来 */
+  /** 一笔账是从哪几个账户付的。多个账户时带上各自金额，比如「现金 100 + 微信 40」 */
   function accountNamesOf(data, t) {
-    const names = (t.payments || []).map(p => {
-      const a = data.accounts.find(x => x.id === p.accountId);
+    const payments = t.payments || [];
+
+    if (payments.length <= 1) {
+      const a = data.accounts.find(x => x.id === (payments[0] && payments[0].accountId));
       return a ? a.name : '已删除';
-    });
-    return [...new Set(names)].join(' + ');
+    }
+
+    return payments.map(p => {
+      const a = data.accounts.find(x => x.id === p.accountId);
+      const name = a ? a.name : '已删除';
+      return name + ' ' + (p.amount / 100);
+    }).join(' + ');
   }
 
   function renderLedger() {
@@ -1512,6 +1521,7 @@
         if (entryPayments.length <= 1) { alert('至少留一个账户'); return; }
         entryPayments.splice(idx, 1);
         renderSplit();
+        autoFillLast(-1);
       });
 
       row.appendChild(sel);
@@ -1546,6 +1556,8 @@
     const rows = splitRows.querySelectorAll('.split-row');
     const lastInput = rows[lastIdx] ? rows[lastIdx].querySelector('input') : null;
     if (lastInput) lastInput.value = (entryPayments[lastIdx].amount / 100).toFixed(2);
+
+    renderSplitSummary();
   }
 
   /** 底部那行「已分配 / 共多少」 */
@@ -1569,8 +1581,16 @@
   document.getElementById('split-add').addEventListener('click', () => {
     const data = loadData();
     if (data.accounts.length === 0) return;
-    entryPayments.push({ accountId: data.accounts[0].id, amount: 0 });
+
+    // 默认挑一个还没用过的账户，避免加出来两行是同一个
+    const used = new Set(entryPayments.map(p => p.accountId));
+    const free = data.accounts.find(a => !used.has(a.id));
+
+    entryPayments.push({ accountId: free ? free.id : data.accounts[0].id, amount: 0 });
     renderSplit();
+    // 新加的这一行当「最后一行」，用剩下的金额补上
+    // 比如只有现金一行填了 20、总额 30，加微信后微信自动变 10
+    autoFillLast(-1);
   });
 
   document.getElementById('split-cancel').addEventListener('click', () => {
