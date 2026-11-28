@@ -139,6 +139,89 @@
       width: 100%; margin-top: 12px; padding: 12px; border: none; border-radius: 10px;
       background: transparent; color: var(--danger); font-size: 15px; cursor: pointer;
     }
+
+    /* ============ 记一笔 ============ */
+    #fab {
+      position: fixed; right: 18px; bottom: 26px;
+      width: 56px; height: 56px; border-radius: 28px; border: none;
+      background: var(--accent); color: #fff; font-size: 28px; line-height: 1;
+      box-shadow: 0 4px 16px rgba(10, 132, 255, .35); cursor: pointer; z-index: 5;
+    }
+
+    #entry {
+      position: fixed; inset: 0; z-index: 20;
+      background: var(--bg); display: none; flex-direction: column;
+      padding: 12px 16px calc(12px + env(safe-area-inset-bottom));
+    }
+    #entry.on { display: flex; }
+
+    .entry-top { display: flex; align-items: center; justify-content: space-between; }
+    .entry-cancel { border: none; background: transparent; color: var(--sub); font-size: 16px; cursor: pointer; }
+    .entry-tree {
+      border: none; background: #e8e8ed; color: var(--text);
+      padding: 7px 18px; border-radius: 16px; font-size: 15px; cursor: pointer;
+    }
+
+    .entry-cat {
+      margin-top: 8px; border: none; background: transparent; color: var(--sub);
+      font-size: 15px; text-align: left; padding: 8px 0; cursor: pointer;
+    }
+    .entry-cat.set { color: var(--accent); }
+
+    .entry-amount {
+      font-size: 42px; font-weight: 700; text-align: right;
+      font-variant-numeric: tabular-nums; padding: 4px 0 8px;
+      overflow-x: auto; white-space: nowrap;
+    }
+
+    .entry-account {
+      border: none; background: #e8e8ed; color: var(--text);
+      padding: 10px 14px; border-radius: 10px; font-size: 15px;
+      text-align: left; cursor: pointer; margin-bottom: 8px;
+    }
+
+    .entry-meta { display: flex; gap: 8px; margin-bottom: 10px; }
+    .entry-meta button {
+      border: none; background: #e8e8ed; color: var(--text);
+      padding: 8px 14px; border-radius: 9px; font-size: 14px; cursor: pointer;
+    }
+
+    .entry-ops { display: flex; gap: 8px; margin-bottom: 8px; }
+    .entry-ops button {
+      flex: 1; padding: 12px 0; border: none; border-radius: 10px;
+      background: #e8e8ed; color: var(--text); font-size: 18px; cursor: pointer;
+    }
+    .entry-ops #entry-eq { background: #d8d8e0; font-weight: 700; }
+
+    .keypad {
+      flex: 1; display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px;
+    }
+    .keypad button {
+      border: none; border-radius: 12px; background: var(--card);
+      color: var(--text); font-size: 26px; cursor: pointer;
+    }
+    .keypad button.back { font-size: 20px; }
+
+    .entry-save {
+      margin-top: 10px; padding: 16px; border: none; border-radius: 13px;
+      background: var(--accent); color: #fff; font-size: 18px; font-weight: 600; cursor: pointer;
+    }
+
+    /* 选择分类 / 账户的弹窗 */
+    .picker-trees { display: flex; gap: 8px; margin-bottom: 12px; }
+    .picker-trees button {
+      flex: 1; padding: 9px 0; border: none; border-radius: 9px;
+      background: #e8e8ed; color: var(--text); font-size: 14px; cursor: pointer;
+    }
+    .picker-trees button.active { background: var(--accent); color: #fff; }
+    .picker-body { max-height: 55vh; overflow-y: auto; margin-bottom: 12px; }
+    .picker-row {
+      padding: 12px; border-radius: 9px; font-size: 15px;
+      cursor: pointer; margin-bottom: 4px;
+    }
+    .picker-row:hover { background: #f0f0f5; }
+    .picker-row.sel { background: rgba(10, 132, 255, .12); color: var(--accent); font-weight: 600; }
+    .picker-row.lv1 { font-weight: 600; }
   </style>
 </head>
 
@@ -157,6 +240,51 @@
   </nav>
 
   <main id="list"></main>
+
+  <!-- 右下角悬浮按钮：打开记一笔 -->
+  <button id="fab" aria-label="记一笔">＋</button>
+
+  <!-- 记一笔：全屏覆盖层 -->
+  <section id="entry">
+    <div class="entry-top">
+      <button id="entry-close" class="entry-cancel">取消</button>
+      <button id="entry-tree" class="entry-tree">支出</button>
+      <span style="width:56px"></span>
+    </div>
+
+    <button id="entry-cat" class="entry-cat">选择分类</button>
+
+    <div class="entry-amount" id="entry-amount">0.00</div>
+
+    <button id="entry-account" class="entry-account">选择账户</button>
+
+    <div class="entry-meta">
+      <button id="entry-date">今天</button>
+      <button id="entry-note">备注</button>
+    </div>
+
+    <div class="entry-ops">
+      <button data-op="+">＋</button>
+      <button data-op="-">−</button>
+      <button data-op="*">×</button>
+      <button data-op="/">÷</button>
+      <button id="entry-eq">＝</button>
+    </div>
+
+    <div class="keypad" id="keypad"></div>
+
+    <button id="entry-save" class="entry-save">保存</button>
+  </section>
+
+  <!-- 选择分类 / 账户的弹窗 -->
+  <dialog id="picker">
+    <h2 id="picker-title">选择分类</h2>
+    <div class="picker-trees" id="picker-trees"></div>
+    <div class="picker-body" id="picker-body"></div>
+    <div class="actions">
+      <button id="picker-close">取消</button>
+    </div>
+  </dialog>
 
   <!-- 账户弹窗 -->
   <dialog id="account-editor">
@@ -338,8 +466,33 @@
     return Math.round(n * 100);
   }
 
+  /**
+   * 算一个账户现在有多少钱。
+   *   余额 = 初始资金 + 收入 − 支出 − 转出 + 转入 + 校准调整
+   * txns 是全部流水，这里只挑跟这个账户有关的算。
+   */
   function accountBalance(account, txns) {
-    return account.initialBalance; // 有流水之后再扩展
+    let balance = account.initialBalance;
+
+    for (const t of txns) {
+      if (t.type === 'normal') {
+        // 普通记账：看每一笔付款分摊里有没有这个账户
+        const payments = Array.isArray(t.payments) ? t.payments : [];
+        for (const p of payments) {
+          if (p.accountId !== account.id) continue;
+          balance += (t.direction === 'in' ? 1 : -1) * p.amount;
+        }
+      } else if (t.type === 'transfer') {
+        // 转账：转出方扣，转入方加
+        if (t.accountId === account.id) balance -= t.amount;
+        if (t.toAccountId === account.id) balance += t.amount;
+      } else if (t.type === 'adjust') {
+        // 校准调整
+        if (t.accountId === account.id) balance += t.amount;
+      }
+    }
+
+    return balance;
   }
 
   // ---------- 通用界面状态 ----------
@@ -773,7 +926,292 @@
     });
   }
 
+  // ==========================================================================
+  // 记一笔
+  //
+  // 流程：点右下角 ＋ → 选分类 → 敲金额（可以 100+40 这样算）→ 选账户 → 保存
+  // 保存后写进 data.txns，账户余额马上跟着变
+  // ==========================================================================
+
+  const entryEl = document.getElementById('entry');
+  const amountEl = document.getElementById('entry-amount');
+  const catBtn = document.getElementById('entry-cat');
+  const accBtn = document.getElementById('entry-account');
+  const treeBtn = document.getElementById('entry-tree');
+  const picker = document.getElementById('picker');
+  const pickerTitle = document.getElementById('picker-title');
+  const pickerTrees = document.getElementById('picker-trees');
+  const pickerBody = document.getElementById('picker-body');
+
+  // 正在记的这笔账的临时状态，关掉页面就没了（不存数据库）
+  let entryTreeId = null;      // 选的哪棵树（支出 / 收入）
+  let entryCategoryId = null;  // 选的分类
+  let entryAccountId = null;   // 从哪个账户出/进
+  let entryExpr = '0';         // 金额表达式，比如 "35" 或 "100+40"
+  let pickerMode = 'category'; // 当前弹窗在选分类还是选账户
+  let pickerTreeId = null;     // 分类弹窗里正在看哪棵树
+
+  // 数字键盘的键，3 列 4 行
+  const KEYS = ['7', '8', '9', '4', '5', '6', '1', '2', '3', '.', '0', 'back'];
+
+  function buildKeypad() {
+    const pad = document.getElementById('keypad');
+    for (const k of KEYS) {
+      const b = document.createElement('button');
+      if (k === 'back') { b.textContent = '⌫'; b.className = 'back'; }
+      else { b.textContent = k; }
+      b.addEventListener('click', () => pressKey(k));
+      pad.appendChild(b);
+    }
+  }
+
+  /** 按数字或退格 */
+  function pressKey(k) {
+    if (k === 'back') {
+      entryExpr = entryExpr.length > 1 ? entryExpr.slice(0, -1) : '0';
+    } else if (k === '.') {
+      // 当前这个数字里已经有小数点，就不再加
+      const lastNumber = entryExpr.split(/[+\-*/]/).pop();
+      if (!lastNumber.includes('.')) entryExpr += '.';
+    } else {
+      entryExpr = (entryExpr === '0' ? '' : entryExpr) + k;
+      if (entryExpr === '') entryExpr = '0';
+    }
+    renderEntry();
+  }
+
+  /** 按运算符（＋ − × ÷） */
+  function pressOp(op) {
+    // 末尾已经是运算符，就把旧的换掉
+    if (/[+\-*/]$/.test(entryExpr)) entryExpr = entryExpr.slice(0, -1) + op;
+    else entryExpr += op;
+    renderEntry();
+  }
+
+  /** 按等号：把算式算出来 */
+  function pressEq() {
+    const v = evalExpr(entryExpr);
+    if (v === null) { alert('这个算式看不懂，检查一下'); return; }
+    entryExpr = String(Number(v.toFixed(2)));
+    renderEntry();
+  }
+
+  /**
+   * 算一个算式的值，只允许数字和 + - * /
+   * 看不懂就返回 null
+   */
+  function evalExpr(expr) {
+    if (!/^[0-9+\-*/.]*$/.test(expr)) return null;
+    try {
+      const v = Function('"use strict"; return (' + expr + ')')();
+      if (!Number.isFinite(v) || v < 0) return null;
+      return v;
+    } catch (err) {
+      return null;
+    }
+  }
+
+  /** 把记一笔页面上所有文字刷新一遍 */
+  function renderEntry() {
+    const data = loadData();
+
+    const tree = data.categories.find(c => c.id === entryTreeId);
+    treeBtn.textContent = tree ? tree.name : '支出';
+
+    if (entryCategoryId) {
+      catBtn.textContent = categoryPath(data, entryCategoryId);
+      catBtn.classList.add('set');
+    } else {
+      catBtn.textContent = '选择分类';
+      catBtn.classList.remove('set');
+    }
+
+    const v = evalExpr(entryExpr);
+    amountEl.textContent = v === null ? entryExpr : formatMoney(Math.round(v * 100));
+
+    const acc = data.accounts.find(a => a.id === entryAccountId);
+    accBtn.textContent = acc ? '账户：' + acc.name + '　' + formatMoney(accountBalance(acc, data.txns)) : '选择账户';
+  }
+
+  /** 从根节点到某个分类的完整路径文字，比如「支出 › 食 › 午餐」 */
+  function categoryPath(data, nodeId) {
+    const names = [];
+    let cur = data.categories.find(c => c.id === nodeId);
+    while (cur) {
+      names.unshift(cur.name);
+      cur = cur.parentId ? data.categories.find(c => c.id === cur.parentId) : null;
+    }
+    return names.join(' › ');
+  }
+
+  /** 往上找，返回这个分类所属的那棵树（根节点） */
+  function rootOf(data, nodeId) {
+    let cur = data.categories.find(c => c.id === nodeId);
+    while (cur && cur.parentId) {
+      cur = data.categories.find(c => c.id === cur.parentId);
+    }
+    return cur;
+  }
+
+  function todayStr() {
+    const d = new Date();
+    const m = String(d.getMonth() + 1).padStart(2, '0');
+    const day = String(d.getDate()).padStart(2, '0');
+    return d.getFullYear() + '-' + m + '-' + day;
+  }
+
+  /** 打开记一笔 */
+  function openEntry() {
+    const data = loadData();
+    const trees = data.categories.filter(c => c.parentId === null && c.direction !== 'transfer');
+
+    if (trees.length === 0) { alert('还没有支出或收入分类，先去「分类」里建一棵'); return; }
+    if (data.accounts.length === 0) { alert('还没有资金账户，先去「账户」里加一个'); return; }
+
+    entryTreeId = trees[0].id;
+    entryCategoryId = null;
+    entryAccountId = data.accounts[0].id;
+    entryExpr = '0';
+    pickerTreeId = entryTreeId;
+
+    renderEntry();
+    entryEl.classList.add('on');
+  }
+
+  function closeEntry() {
+    entryEl.classList.remove('on');
+  }
+
+  /** 打开「选分类」弹窗 */
+  function openCategoryPicker() {
+    pickerMode = 'category';
+    pickerTitle.textContent = '选择分类';
+    pickerTreeId = entryTreeId;
+
+    const data = loadData();
+    const trees = data.categories.filter(c => c.parentId === null && c.direction !== 'transfer');
+
+    pickerTrees.innerHTML = '';
+    for (const t of trees) {
+      const b = document.createElement('button');
+      b.textContent = t.name;
+      b.classList.toggle('active', t.id === pickerTreeId);
+      b.addEventListener('click', () => { pickerTreeId = t.id; renderPicker(); });
+      pickerTrees.appendChild(b);
+    }
+
+    renderPicker();
+    picker.showModal();
+  }
+
+  /** 打开「选账户」弹窗 */
+  function openAccountPicker() {
+    pickerMode = 'account';
+    pickerTitle.textContent = '选择账户';
+    pickerTrees.innerHTML = '';
+
+    const data = loadData();
+    pickerBody.innerHTML = '';
+
+    if (data.accounts.length === 0) {
+      const empty = document.createElement('div');
+      empty.className = 'empty';
+      empty.textContent = '还没有账户，先去「账户」里加一个';
+      pickerBody.appendChild(empty);
+    }
+
+    for (const acc of data.accounts) {
+      const row = document.createElement('div');
+      row.className = 'picker-row';
+      if (acc.id === entryAccountId) row.classList.add('sel');
+      row.textContent = acc.name + '　' + formatMoney(accountBalance(acc, data.txns));
+      row.addEventListener('click', () => {
+        entryAccountId = acc.id;
+        picker.close();
+        renderEntry();
+      });
+      pickerBody.appendChild(row);
+    }
+
+    picker.showModal();
+  }
+
+  /** 把分类树平铺出来（缩进表示层级），点哪个选哪个 */
+  function renderPicker() {
+    const data = loadData();
+    pickerBody.innerHTML = '';
+    walkCategories(data, pickerTreeId, 0);
+  }
+
+  function walkCategories(data, parentId, depth) {
+    for (const node of childrenOf(data, parentId)) {
+      const row = document.createElement('div');
+      row.className = 'picker-row' + (depth === 0 ? ' lv1' : '');
+      if (node.id === entryCategoryId) row.classList.add('sel');
+      row.style.paddingLeft = (12 + depth * 18) + 'px';
+      row.textContent = node.name;
+
+      row.addEventListener('click', () => {
+        entryCategoryId = node.id;
+        entryTreeId = pickerTreeId;
+        picker.close();
+        renderEntry();
+      });
+
+      pickerBody.appendChild(row);
+      walkCategories(data, node.id, depth + 1);
+    }
+  }
+
+  /** 保存这一笔 */
+  function saveEntry() {
+    const v = evalExpr(entryExpr);
+    if (v === null || v <= 0) { alert('金额不对'); return; }
+    if (!entryCategoryId) { alert('先选个分类'); return; }
+    if (!entryAccountId) { alert('先选个账户'); return; }
+
+    const data = loadData();
+    const cents = Math.round(v * 100);
+    const root = rootOf(data, entryCategoryId);
+    const direction = root && root.direction === 'in' ? 'in' : 'out';
+
+    data.txns.push({
+      id: uid(),
+      type: 'normal',
+      amount: cents,
+      direction: direction,
+      payments: [{ accountId: entryAccountId, amount: cents }],
+      categoryId: entryCategoryId,
+      date: todayStr(),
+      note: '',
+      createdAt: Date.now()
+    });
+
+    saveData(data);
+    closeEntry();
+    render();
+  }
+
+  // ---------- 记一笔的按钮绑定 ----------
+
+  document.getElementById('fab').addEventListener('click', openEntry);
+  document.getElementById('entry-close').addEventListener('click', closeEntry);
+  catBtn.addEventListener('click', openCategoryPicker);
+  accBtn.addEventListener('click', openAccountPicker);
+  treeBtn.addEventListener('click', openCategoryPicker);
+  document.getElementById('entry-save').addEventListener('click', saveEntry);
+  document.getElementById('picker-close').addEventListener('click', () => picker.close());
+  document.getElementById('entry-eq').addEventListener('click', pressEq);
+
+  for (const b of document.querySelectorAll('[data-op]')) {
+    b.addEventListener('click', () => pressOp(b.dataset.op));
+  }
+
+  document.getElementById('entry-date').addEventListener('click', () => alert('改日期在下一步做'));
+  document.getElementById('entry-note').addEventListener('click', () => alert('备注在下一步做'));
+
   // ---------- 启动 ----------
+  buildKeypad();
   render();
   </script>
 </body>
