@@ -1079,7 +1079,13 @@
     renderCategories(catBox);
     listEl.appendChild(catBox);
 
-    listEl.appendChild(recordButton());
+    // 转账树不用「记一笔」：点下面任何一个账户就直接开转账弹窗，
+    // 那条按钮在这儿只是个多余的提醒
+    const data = loadData();
+    const tree = data.categories.find(c => c.id === currentTreeId);
+    const isTransferTree = !!(tree && tree.direction === 'transfer');
+
+    if (!isTransferTree) listEl.appendChild(recordButton());
 
     const ledgerBox = document.createElement('div');
     renderLedger(ledgerBox);
@@ -1467,7 +1473,7 @@
 
     // 转账和物品都不是「收支」，各给一行小字说明，免得看不懂
     if (tree.direction === 'transfer') {
-      box.appendChild(treeHint('同一笔钱在自己口袋之间挪，比如现金 → 微信。不算收支，只改各账户余额。'));
+      box.appendChild(treeHint('点下面任何一个账户就能转账，转出、转入在弹窗里选。不算收支，只改各账户余额。'));
     } else if (tree.direction === 'item') {
       box.appendChild(treeHint('别人买给你、送你的实物（冰箱、衣服）。按估值记一笔，不扣任何账户，也不算收支。'));
     }
@@ -1527,9 +1533,7 @@
         // 点一下就「选中」它，记账就记在这个分类上
         selectedCategoryId = item.id;
 
-        const hasChildren = data.categories.some(c => c.parentId === item.id);
-
-        // 有子分类的顺便展开；再点同一个就收起
+        // 有子分类的话顺便展开；再点同一个就收起
         if (expandedPath[depth] === item.id) {
           expandedPath = expandedPath.slice(0, depth);
         } else {
@@ -1537,14 +1541,7 @@
         }
 
         render();
-
-        // 叶子节点点下去就是「要记这一笔」，直接弹面板，不用再点一次「记一笔」
-        // 有子分类的只展开，想记在它身上再按那条蓝色的「记一笔」
-        if (sheetEl.classList.contains('on')) {
-          renderSheet();
-        } else if (!hasChildren) {
-          openSheet();
-        }
+        if (sheetEl.classList.contains('on')) renderSheet();
       });
 
       bindLongPress(cell, () => openCategoryEditor(item));
