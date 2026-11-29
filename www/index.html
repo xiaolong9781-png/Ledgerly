@@ -20,6 +20,9 @@
       --danger: #ff3b30;
     }
     * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    /* hidden 属性要能压住元素自己的 display（比如 .entry-meta 是 flex，
+       不加这条的话 hidden 根本不生效） */
+    [hidden] { display: none !important; }
     html, body { margin: 0; height: 100%; }
     body {
       background: var(--bg); color: var(--text);
@@ -500,6 +503,11 @@
 
     <button id="sheet-account" class="entry-account">账户</button>
 
+    <!-- 只有记物品才出现：谁送的可以填，也可以空着（有人要保密） -->
+    <div class="entry-meta" id="entry-giver-row" hidden>
+      <input type="text" id="entry-giver" placeholder="谁送的（可不填）" autocomplete="off">
+    </div>
+
     <div class="entry-meta">
       <input type="date" id="entry-date">
       <input type="text" id="entry-note" placeholder="备注（可选）" autocomplete="off">
@@ -613,6 +621,10 @@
         <input id="txn-amount" type="text" inputmode="decimal" autocomplete="off">
       </label>
     </div>
+
+    <label id="txn-giver-wrap">谁送的
+      <input id="txn-giver" type="text" placeholder="可不填" autocomplete="off">
+    </label>
 
     <label>日期
       <input id="txn-date" type="date">
@@ -1297,7 +1309,7 @@
         } else if (t.type === 'item') {
           // 物品：别人买给你/送你的实物，只有估值，不经过账户，也不算收支
           cat.textContent = categoryPath(data, t.categoryId);
-          acc.textContent = t.note || '物品';
+          acc.textContent = [t.giver ? t.giver + ' 送的' : '', t.note].filter(Boolean).join(' · ') || '物品';
           amt.className = 'amt item';
           amt.textContent = formatMoney(t.amount);
         } else {
@@ -1328,9 +1340,11 @@
     addBtn.className = 'record-btn';
     addBtn.textContent = '＋ 添加账户';
     addBtn.addEventListener('click', () => openAccountEditor(null));
-    listEl.appendChild(addBtn);
 
+    // 一个账户都没有时，这个按钮自然就是第一个
     if (data.accounts.length === 0) {
+      listEl.appendChild(addBtn);
+
       const empty = document.createElement('div');
       empty.className = 'empty';
       empty.textContent = '还没有账户，点上面的 ＋ 添加第一个';
@@ -1362,6 +1376,9 @@
       row.addEventListener('click', () => openAccountEditor(acc));
       listEl.appendChild(row);
     }
+
+    // 已经有账户了，添加按钮就放到列表最下面
+    listEl.appendChild(addBtn);
   }
 
   // ---------- 系统页 ----------
@@ -1510,7 +1527,9 @@
         // 点一下就「选中」它，记账就记在这个分类上
         selectedCategoryId = item.id;
 
-        // 有子分类的话顺便展开；再点同一个就收起
+        const hasChildren = data.categories.some(c => c.parentId === item.id);
+
+        // 有子分类的顺便展开；再点同一个就收起
         if (expandedPath[depth] === item.id) {
           expandedPath = expandedPath.slice(0, depth);
         } else {
@@ -1518,7 +1537,14 @@
         }
 
         render();
-        if (sheetEl.classList.contains('on')) renderSheet();
+
+        // 叶子节点点下去就是「要记这一笔」，直接弹面板，不用再点一次「记一笔」
+        // 有子分类的只展开，想记在它身上再按那条蓝色的「记一笔」
+        if (sheetEl.classList.contains('on')) {
+          renderSheet();
+        } else if (!hasChildren) {
+          openSheet();
+        }
       });
 
       bindLongPress(cell, () => openCategoryEditor(item));
@@ -2370,6 +2396,8 @@
 
     // 物品不经过账户，整个账户按钮藏起来
     sheetAccountBtn.hidden = itemMode;
+    // 「谁送的」只有记物品才问，而且可以不填
+    document.getElementById('entry-giver-row').hidden = !itemMode;
 
     if (itemMode) {
       sheetAccountBtn.textContent = '';
@@ -2449,9 +2477,10 @@
 
     entryExpr = '0';
 
-    // 日期默认今天，备注清空
+    // 日期默认今天，备注清空，谁送的也清空
     document.getElementById('entry-date').value = todayStr();
     document.getElementById('entry-note').value = '';
+    document.getElementById('entry-giver').value = '';
 
     renderSheet();
     sheetEl.classList.add('on');
@@ -2718,6 +2747,7 @@
         type: 'item',
         amount: cents,
         categoryId: selectedCategoryId,
+        giver: document.getElementById('entry-giver').value.trim(),
         date: dateVal,
         note: noteVal,
         createdAt: Date.now()
@@ -3030,9 +3060,11 @@
 
       if (t.type === 'item') {
         // 物品 → 收入样的一条流水，账户留空，对方自己标「不计入收支」
+        // 谁送的并进备注，因为表里没有这一列
         const c = splitCategoryPath(data, t.categoryId);
+        const itemNote = [t.giver ? t.giver + '送的' : '', t.note].filter(Boolean).join(' · ');
         rows.push([t.date || '', '收入', money(t.amount), c.first, c.more,
-          '', '', '', t.note || '']);
+          '', '', '', itemNote]);
         continue;
       }
 
@@ -3601,6 +3633,11 @@
     document.getElementById('txn-sum').hidden = !editIsNormal;
     document.getElementById('txn-amount-wrap').hidden = editIsNormal;
 
+    // 只有物品有「谁送的」
+    const isItem = t.type === 'item';
+    document.getElementById('txn-giver-wrap').hidden = !isItem;
+    document.getElementById('txn-giver').value = isItem ? (t.giver || '') : '';
+
     if (editIsNormal) {
       renderEditPayments();
     } else {
@@ -3699,6 +3736,7 @@
       const cents = toCents(document.getElementById('txn-amount').value);
       if (cents <= 0) { alert('金额要大于 0'); return; }
       t.amount = cents;
+      if (t.type === 'item') t.giver = document.getElementById('txn-giver').value.trim();
     }
 
     t.date = document.getElementById('txn-date').value || todayStr();
