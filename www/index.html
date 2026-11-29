@@ -645,6 +645,17 @@
     </div>
   </dialog>
 
+  <!-- 导出格式选择 -->
+  <dialog id="export-choice">
+    <h2>导出数据</h2>
+    <p class="txn-cat-line">一张表，列固定：日期 / 类型 / 金额 / 类别 / 二级分类 / 账户 / 转出账户 / 转入账户 / 备注</p>
+    <div class="import-actions">
+      <button id="export-csv">CSV（给别的记账软件导入）</button>
+      <button id="export-xlsx" class="primary">Excel（.xlsx，用表格软件打开看）</button>
+      <button id="export-cancel" class="danger" style="margin-top:0">取消</button>
+    </div>
+  </dialog>
+
   <!-- 重置数据 -->
   <dialog id="reset-data">
     <h2>重置数据</h2>
@@ -1344,12 +1355,16 @@
 
     const rows = [
       {
-        text: '导出备份（JSON）',
-        run: exportBackup
+        text: '导出数据（CSV / Excel）',
+        run: () => document.getElementById('export-choice').showModal()
       },
       {
-        text: '导入备份（JSON / Excel）',
+        text: '导入数据（CSV / Excel / JSON）',
         run: () => document.getElementById('backup-file').click()
+      },
+      {
+        text: '完整备份（JSON）',
+        run: exportBackup
       },
       {
         text: '重置数据',
@@ -2908,28 +2923,175 @@
     if (acc) openAdjust(acc);
   });
 
-  // ---------- 备份 ----------
+  // ---------- 备份 / 导出 ----------
 
-  /** 把所有数据导成一个 JSON 文件下载下来 */
-  function exportBackup() {
-    const data = loadData();
-    const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+  /** 生成一个文件并触发下载 */
+  function downloadBlob(content, type, filename) {
+    const blob = content instanceof Blob ? content : new Blob([content], { type: type });
     const url = URL.createObjectURL(blob);
 
     const a = document.createElement('a');
     a.href = url;
-    a.download = 'ledgerly-backup-' + todayStr() + '.json';
+    a.download = filename;
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);
     URL.revokeObjectURL(url);
   }
 
+  /** 把所有数据导成一个 JSON 文件下载下来（完整备份，只有本 App 能还原） */
+  function exportBackup() {
+    const data = loadData();
+    downloadBlob(JSON.stringify(data, null, 2), 'application/json',
+      'ledgerly-backup-' + todayStr() + '.json');
+  }
+
+  // ---------- 导出成表格（CSV / XLSX） ----------
+  //
+  // 一张表，列固定。这是「交换格式」，跟别的记账软件对话用的，会有损：
+  //   · 物品导成一条收入样的流水，账户留空，对方自己标「不计入收支」
+  //   · 校准导成一条普通流水，类别写「校准」，正数是收入、负数是支出
+  //   · 账户初始资金不在表里（那不是流水，是起点）
+  //   · 分类只有两层：类别 + 二级分类，更深的部分用 "午餐/鱼" 这种斜杠路径表示
+  // 要完整还原，用「完整备份（JSON）」。
+
+  const EXPORT_HEADER = ['日期', '类型', '金额', '类别', '二级分类', '账户', '转出账户', '转入账户', '备注'];
+
+  /** 一笔流水挂的分类拆两段：第一层 和 剩下的路径（用 / 连） */
+  function splitCategoryPath(data, categoryId) {
+    const path = [];
+    let cur = data.categories.find(c => c.id === categoryId);
+    while (cur) {
+      path.unshift(cur.name);
+      cur = cur.parentId ? data.categories.find(c => c.id === cur.parentId) : null;
+    }
+
+    const rest = path.slice(1); // path[0] 是树名（支出/收入/物品），不要
+    return { first: rest[0] || '', more: rest.slice(1).join('/') };
+  }
+
+  /** 把账本摊成二维表，第一行是表头 */
+  function buildExportRows(data) {
+    const rows = [EXPORT_HEADER.slice()];
+
+    const accountName = (id) => {
+      const a = data.accounts.find(x => x.id === id);
+      return a ? a.name : '';
+    };
+
+    const money = (cents) => (cents / 100).toFixed(2);
+
+    const sorted = [...data.txns].sort((a, b) => {
+      const byDate = String(a.date || '').localeCompare(String(b.date || ''));
+      if (byDate !== 0) return byDate;
+      return (a.createdAt || 0) - (b.createdAt || 0);
+    });
+
+    for (const t of sorted) {
+      if (t.type === 'transfer') {
+        rows.push([t.date || '', '转账', money(t.amount), '', '',
+          '', accountName(t.accountId), accountName(t.toAccountId), t.note || '']);
+        continue;
+      }
+
+      if (t.type === 'adjust') {
+        // 校准 → 一条普通流水，类别叫「校准」，正收入负支出
+        rows.push([t.date || '', t.amount >= 0 ? '收入' : '支出', money(Math.abs(t.amount)),
+          '校准', '', accountName(t.accountId), '', '', t.note || '']);
+        continue;
+      }
+
+      if (t.type === 'item') {
+        // 物品 → 收入样的一条流水，账户留空，对方自己标「不计入收支」
+        const c = splitCategoryPath(data, t.categoryId);
+        rows.push([t.date || '', '收入', money(t.amount), c.first, c.more,
+          '', '', '', t.note || '']);
+        continue;
+      }
+
+      // 普通记账
+      const c = splitCategoryPath(data, t.categoryId);
+      const accNames = (t.payments || [])
+        .map(p => accountName(p.accountId))
+        .filter(Boolean);
+
+      rows.push([
+        t.date || '',
+        t.direction === 'in' ? '收入' : '支出',
+        money(t.amount),
+        c.first,
+        c.more,
+        accNames.join(' + '),
+        '',
+        '',
+        t.note || ''
+      ]);
+    }
+
+    return rows;
+  }
+
+  /** 二维数组转 CSV 文本（该加引号的加引号） */
+  function toCsvText(rows) {
+    const esc = (v) => {
+      const s = String(v === null || v === undefined ? '' : v);
+      return /[",\n\r]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+    };
+    return rows.map(r => r.map(esc).join(',')).join('\r\n');
+  }
+
+  /** 导出成 CSV 或 xlsx */
+  function exportTable(format) {
+    const data = loadData();
+    const rows = buildExportRows(data);
+
+    if (rows.length <= 1) { alert('还没有流水可以导出'); return; }
+
+    const base = 'ledgerly-' + todayStr();
+
+    if (format === 'csv') {
+      // 前面加 BOM，Excel 打开中文才不会乱码
+      downloadBlob('\uFEFF' + toCsvText(rows), 'text/csv;charset=utf-8', base + '.csv');
+      return;
+    }
+
+    const ws = XLSX.utils.aoa_to_sheet(rows);
+    ws['!cols'] = [
+      { wch: 12 }, { wch: 8 }, { wch: 10 }, { wch: 16 }, { wch: 20 },
+      { wch: 16 }, { wch: 12 }, { wch: 12 }, { wch: 26 }
+    ];
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, '流水');
+    const out = XLSX.write(wb, { bookType: 'xlsx', type: 'array' });
+
+    downloadBlob(out,
+      'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      base + '.xlsx');
+  }
+
+  document.getElementById('export-csv').addEventListener('click', () => {
+    document.getElementById('export-choice').close();
+    exportTable('csv');
+  });
+
+  document.getElementById('export-xlsx').addEventListener('click', () => {
+    document.getElementById('export-choice').close();
+    exportTable('xlsx');
+  });
+
+  document.getElementById('export-cancel').addEventListener('click', () => {
+    document.getElementById('export-choice').close();
+  });
+
   /** 从文件恢复：JSON 用现成格式，Excel 现场解析成我们的格式 */
   function importBackup(file) {
     if (!file) return;
 
     const name = (file.name || '').toLowerCase();
+    if (name.endsWith('.csv')) {
+      importCsv(file);
+      return;
+    }
     if (name.endsWith('.xls') || name.endsWith('.xlsx')) {
       importExcel(file);
       return;
@@ -3035,6 +3197,21 @@
     return current;
   }
 
+  /** 表格读出来以后统一走这里：转成我们的数据，再让用户选合并还是覆盖 */
+  function handleTableFile(rows) {
+    const result = convertBillRows(rows);
+
+    if (result.txns.length === 0) {
+      alert('这个表格里没读到流水。\n需要「日期」和「金额」两列，类型列写 支出 / 收入 / 转账 / 校准 / 物品。');
+      return;
+    }
+
+    const info = '读到 ' + result.txns.length + ' 条流水、' +
+      result.accounts.length + ' 个账户、' + result.categories.length + ' 个分类。\n' +
+      '选「合并」会加到现有数据上，选「覆盖」会先清空再导入。';
+    askImportMode(result, info);
+  }
+
   /** 读 Excel，转成我们的数据结构 */
   function importExcel(file) {
     const reader = new FileReader();
@@ -3044,19 +3221,9 @@
         const wb = XLSX.read(new Uint8Array(e.target.result), { type: 'array' });
         const sheet = wb.Sheets[wb.SheetNames[0]];
         const rows = XLSX.utils.sheet_to_json(sheet, { header: 1, raw: false, defval: '' });
-
-        const result = convertBillRows(rows);
-        if (result.txns.length === 0) {
-          alert('这个表格里没读到流水，检查一下表头里有没有「日期」和「金额」');
-          return;
-        }
-
-        const info = '读到 ' + result.txns.length + ' 条流水、' +
-          result.accounts.length + ' 个账户、' + result.categories.length + ' 个分类。\n' +
-          '选「合并」会加到现有数据上，选「覆盖」会先清空再导入。';
-        askImportMode(result, info);
+        handleTableFile(rows);
       } catch (err) {
-        alert('读不了这个 Excel：' + err.message);
+        alert('读不了这个表格：' + err.message);
       }
     };
 
@@ -3064,9 +3231,49 @@
   }
 
   /**
-   * 把其他记账软件导出的表格（二维数组）转成我们的数据结构。
+   * CSV 不一定是 UTF-8（支付宝导出的账单就是 GBK），先认编码再解析。
+   * 先严格按 UTF-8 解，解不出来就按 GBK。带 BOM 的也认。
+   */
+  function decodeTableText(buf) {
+    const bytes = new Uint8Array(buf);
+
+    if (bytes[0] === 0xFF && bytes[1] === 0xFE) return new TextDecoder('utf-16le').decode(buf);
+    if (bytes[0] === 0xFE && bytes[1] === 0xFF) return new TextDecoder('utf-16be').decode(buf);
+
+    try {
+      return new TextDecoder('utf-8', { fatal: true }).decode(buf).replace(/^\uFEFF/, '');
+    } catch (err) {
+      return new TextDecoder('gbk').decode(buf);
+    }
+  }
+
+  /** 读 CSV（逗号分隔），转成我们的数据结构 */
+  function importCsv(file) {
+    const reader = new FileReader();
+
+    reader.onload = (e) => {
+      try {
+        const text = decodeTableText(e.target.result);
+        const wb = XLSX.read(text, { type: 'string' });
+        const sheet = wb.Sheets[wb.SheetNames[0]];
+        const rows = XLSX.utils.sheet_to_json(sheet, { header: 1, raw: false, defval: '' });
+        handleTableFile(rows);
+      } catch (err) {
+        alert('读不了这个 CSV：' + err.message);
+      }
+    };
+
+    reader.readAsArrayBuffer(file);
+  }
+
+  /**
+   * 把表格（二维数组）转成我们的数据结构。
    * 按表头名字找列，不看列的顺序。
-   * 需要的列：日期、金额；可选：收支类型、类别、二级分类、账户、备注。
+   *
+   * 必需：日期、金额
+   * 可选：类型（或收支类型）、类别、二级分类、账户、转出账户、转入账户、备注
+   *
+   * 类型认这几个：支出 / 收入 / 转账 / 校准 / 物品。空着按支出算。
    */
   function convertBillRows(rows) {
     if (!rows || rows.length < 2) throw new Error('表格是空的');
@@ -3074,20 +3281,23 @@
     const header = rows[0].map(c => String(c || '').trim());
     const col = (name) => header.indexOf(name);
 
-    // 有「转出账户」「转入账户」两列，说明这是转账表，走另一条路
-    if (col('转出账户') >= 0 && col('转入账户') >= 0) {
-      return convertTransferRows(rows, col);
-    }
-
     const iDate = col('日期');
-    const iType = col('收支类型');
     const iAmount = col('金额');
+    // 我们导出的表叫「类型」，别家多半叫「收支类型」
+    const iKind = col('类型') >= 0 ? col('类型') : col('收支类型');
     const iCat = col('类别');
     const iSub = col('二级分类');
     const iAccount = col('账户');
+    const iFrom = col('转出账户');
+    const iTo = col('转入账户');
     const iNote = col('备注');
 
     if (iDate < 0 || iAmount < 0) throw new Error('找不到「日期」或「金额」列');
+
+    // 只有转出/转入两列、没有类型列的，是独立的转账表，走另一条路
+    if (iKind < 0 && iFrom >= 0 && iTo >= 0) {
+      return convertTransferRows(rows, col);
+    }
 
     const accounts = [];
     const accountMap = new Map();
@@ -3095,7 +3305,8 @@
     const categories = [
       { id: 'tree-expense', parentId: null, name: '支出', order: 0, direction: 'out' },
       { id: 'tree-income', parentId: null, name: '收入', order: 1, direction: 'in' },
-      { id: 'tree-transfer', parentId: null, name: '转账', order: 2, direction: 'transfer' }
+      { id: 'tree-transfer', parentId: null, name: '转账', order: 2, direction: 'transfer' },
+      { id: 'tree-item', parentId: null, name: '物品', order: 3, direction: 'item' }
     ];
     const catMap = new Map();
     const txns = [];
@@ -3114,71 +3325,124 @@
       return accountMap.get(key);
     }
 
-    // 分类按「方向 + 一级 + 二级」去重
-    function ensureCategory(direction, first, second) {
-      const treeId = direction === 'out' ? 'tree-expense' : 'tree-income';
-      const firstKey = direction + '|' + (String(first || '').trim() || '未分类');
-      const secondKey = firstKey + '|' + String(second || '').trim();
+    /**
+     * 分类按路径去重。second 里可能有斜杠（我们自己导出时，三层以上会写成「午餐/鱼」），
+     * 按斜杠一层层建下去。任意层数都支持。
+     */
+    function ensureCategory(direction, first, rest) {
+      const treeId = direction === 'in' ? 'tree-income'
+        : (direction === 'item' ? 'tree-item' : 'tree-expense');
 
-      if (!catMap.has(firstKey)) {
-        const id = 'cat-' + direction + '-1-' + (catMap.size + 1);
-        catMap.set(firstKey, id);
-        categories.push({
-          id: id, parentId: treeId,
-          name: String(first || '').trim() || '未分类',
-          order: categories.length
-        });
+      const names = [String(first || '').trim() || '未分类']
+        .concat(String(rest || '').split('/').map(s => s.trim()).filter(Boolean));
+
+      let parentId = treeId;
+      let key = direction + '|';
+
+      for (const name of names) {
+        key += name;
+        if (!catMap.has(key)) {
+          const id = 'cat-' + (catMap.size + 1);
+          catMap.set(key, id);
+          categories.push({ id: id, parentId: parentId, name: name, order: categories.length });
+        }
+        parentId = catMap.get(key);
+        key += '|';
       }
-      const firstId = catMap.get(firstKey);
 
-      if (!String(second || '').trim()) return firstId;
+      return parentId;
+    }
 
-      if (!catMap.has(secondKey)) {
-        const id = 'cat-' + direction + '-2-' + (catMap.size + 1);
-        catMap.set(secondKey, id);
-        categories.push({
-          id: id, parentId: firstId,
-          name: String(second).trim(),
-          order: categories.length
-        });
+    /** 日期：2026-11-28 09:36 / 2026/11/28 / 2026年11月28日 / Excel 日期序列号 */
+    function normalizeDate(raw) {
+      const text = String(raw || '').trim();
+      if (!text) return '';
+
+      const date = text.slice(0, 10)
+        .replace(/\//g, '-')
+        .replace(/年|月/g, '-')
+        .replace(/日/g, '');
+
+      if (/^\d{4}-\d{2}-\d{2}$/.test(date)) return date;
+
+      const num = Number(text);
+      if (Number.isFinite(num) && num > 20000) {
+        const d = new Date(Math.round((num - 25569) * 86400 * 1000));
+        return d.toISOString().slice(0, 10);
       }
-      return catMap.get(secondKey);
+
+      return '';
     }
 
     for (let r = 1; r < rows.length; r++) {
       const row = rows[r] || [];
-      const dateRaw = String(row[iDate] || '').trim();
-      if (!dateRaw) continue;
 
-      // 日期可能是「2026-11-28 09:36」，也可能是 Excel 日期序列号
-      let date = dateRaw.slice(0, 10).replace(/\//g, '-');
-      if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
-        const num = Number(dateRaw);
-        if (Number.isFinite(num) && num > 20000) {
-          const d = new Date(Math.round((num - 25569) * 86400 * 1000));
-          date = d.toISOString().slice(0, 10);
-        } else {
-          continue;
-        }
-      }
-
-      const kind = iType >= 0 ? String(row[iType] || '').trim() : '';
-      // 只认支出和收入，其它类型（比如转账）先跳过
-      if (kind && kind !== '支出' && kind !== '收入') continue;
-      const direction = kind === '收入' ? 'in' : 'out';
+      const date = normalizeDate(row[iDate]);
+      if (!date) continue;
 
       const amountText = String(row[iAmount] || '').replace(/[^\d.\-]/g, '');
       const amount = Math.abs(parseFloat(amountText));
       if (!Number.isFinite(amount) || amount <= 0) continue;
 
       const cents = Math.round(amount * 100);
-      const accountId = ensureAccount(iAccount >= 0 ? row[iAccount] : '');
-      const categoryId = ensureCategory(
-        direction,
-        iCat >= 0 ? row[iCat] : '',
-        iSub >= 0 ? row[iSub] : ''
-      );
+      const kind = iKind >= 0 ? String(row[iKind] || '').trim() : '';
       const note = iNote >= 0 ? String(row[iNote] || '').trim() : '';
+      const catFirst = iCat >= 0 ? row[iCat] : '';
+      const catRest = iSub >= 0 ? row[iSub] : '';
+
+      // 转账：转出、转入两列有名字
+      if (kind === '转账') {
+        const fromName = iFrom >= 0 ? String(row[iFrom] || '').trim() : '';
+        const toName = iTo >= 0 ? String(row[iTo] || '').trim() : '';
+        if (!fromName || !toName) continue;
+
+        txns.push({
+          id: 'imp-' + (txns.length + 1),
+          type: 'transfer',
+          amount: cents,
+          accountId: ensureAccount(fromName),
+          toAccountId: ensureAccount(toName),
+          date: date,
+          note: note,
+          createdAt: txns.length + 1
+        });
+        continue;
+      }
+
+      // 校准：类型写「校准」，或类别写「校准」
+      if (kind === '校准' || String(catFirst || '').trim() === '校准') {
+        txns.push({
+          id: 'imp-' + (txns.length + 1),
+          type: 'adjust',
+          amount: kind === '收入' ? cents : -cents,
+          accountId: ensureAccount(iAccount >= 0 ? row[iAccount] : ''),
+          date: date,
+          note: note,
+          createdAt: txns.length + 1
+        });
+        continue;
+      }
+
+      // 物品：只有估值，不挂账户
+      if (kind === '物品') {
+        txns.push({
+          id: 'imp-' + (txns.length + 1),
+          type: 'item',
+          amount: cents,
+          categoryId: ensureCategory('item', catFirst, catRest),
+          date: date,
+          note: note,
+          createdAt: txns.length + 1
+        });
+        continue;
+      }
+
+      // 支出 / 收入（类型空着按支出算），其它认不出的类型跳过
+      if (kind && kind !== '支出' && kind !== '收入') continue;
+
+      const direction = kind === '收入' ? 'in' : 'out';
+      const accountId = ensureAccount(iAccount >= 0 ? row[iAccount] : '');
+      const categoryId = ensureCategory(direction, catFirst, catRest);
 
       txns.push({
         id: 'imp-' + (txns.length + 1),
