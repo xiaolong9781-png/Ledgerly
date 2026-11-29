@@ -599,7 +599,10 @@
       <button id="sheet-close">×</button>
     </div>
 
-    <button id="sheet-account" class="entry-account">账户</button>
+    <button id="sheet-account" class="entry-account" hidden>账户</button>
+
+    <!-- 资金账户：每行「账户 + 金额」，要组合就加一行 -->
+    <div class="favor-list" id="entry-rows"></div>
 
     <!-- 只有人情往来才出现：收到东西 / 收到钱 / 送出钱 -->
     <div class="dir-choice" id="entry-flow" hidden>
@@ -1362,6 +1365,79 @@
   }
 
   let editingFavorId = null;   // 不为空 = 正在改一笔已有的人情往来
+
+  // 记一笔的资金账户行：每行「账户下拉 + 金额」
+  function renderEntryRows() {
+    const data = loadData();
+    const mine = myAccounts(data).filter(a => !a.archived);
+    const box = document.getElementById('entry-rows');
+    if (!box) return;
+
+    box.innerHTML = '';
+    if (mine.length === 0) {
+      const tip = document.createElement('div');
+      tip.className = 'empty-tip';
+      tip.textContent = '还没有资金账户，先去「账户」里加一个';
+      box.appendChild(tip);
+      return;
+    }
+
+    const add = document.createElement('button');
+    add.type = 'button';
+    add.className = 'split-add';
+    add.textContent = '＋ 添加账户';
+    add.style.marginTop = '6px';
+
+    const addRow = (accId, amountText) => {
+      const row = document.createElement('div');
+      row.className = 'favor-row';
+
+      const sel = document.createElement('select');
+      sel.className = 'favor-select';
+      for (const acc of mine) sel.appendChild(new Option(acc.name, acc.id));
+      if (accId) sel.value = accId;
+
+      const inp = document.createElement('input');
+      inp.type = 'text';
+      inp.inputMode = 'decimal';
+      inp.placeholder = '0.00';
+      inp.className = 'favor-amount';
+      inp.value = amountText || '';
+      inp.addEventListener('focus', () => { favorTarget = inp; });
+      sel.addEventListener('change', () => { renderSheet(); });
+
+      const del = document.createElement('button');
+      del.type = 'button';
+      del.className = 'split-del';
+      del.textContent = '×';
+      del.addEventListener('click', () => {
+        if (box.querySelectorAll('.favor-row').length <= 1) return;
+        row.remove();
+      });
+
+      row.appendChild(sel);
+      row.appendChild(inp);
+      row.appendChild(del);
+      box.insertBefore(row, add);
+    };
+
+    add.addEventListener('click', () => addRow(mine[0].id, ''));
+    box.appendChild(add);
+
+    if (entryPayments.length === 0) entryPayments = [{ accountId: mine[0].id, amount: 0 }];
+    for (const p of entryPayments) addRow(p.accountId, p.amount ? (p.amount / 100).toFixed(2) : '');
+  }
+
+  /** 从 DOM 里把每一行的账户和金额读出来 */
+  function readEntryRows() {
+    return [...document.querySelectorAll('#entry-rows .favor-row')].map(row => {
+      const sel = row.querySelector('.favor-select');
+      const inp = row.querySelector('.favor-amount');
+      const v = evalExpr(inp.value.trim() || '0');
+      const amount = v === null ? toCents(inp.value) : Math.round(v * 100);
+      return { accountId: sel.value, amount: amount };
+    }).filter(p => p.amount > 0);
+  }
 
   function openFavor(txn) {
     editingFavorId = txn ? txn.id : null;
@@ -2984,6 +3060,11 @@
 
   /** 按数字或退格 */
   function pressKey(k) {
+    // 金额现在填在「账户 + 金额」那些行里，键盘写到当前选中的那行
+    if (favorTarget && favorTarget.closest && favorTarget.closest('#entry-rows')) {
+      favorKey(k);
+      return;
+    }
     if (k === 'back') {
       entryExpr = entryExpr.length > 1 ? entryExpr.slice(0, -1) : '0';
     } else if (k === '.') {
@@ -3137,6 +3218,9 @@
     }
 
     entryExpr = '0';
+    entryPayments = [{ accountId: entryAccountId, amount: 0 }];
+    renderEntryRows();
+    favorTarget = document.querySelector('#entry-rows .favor-amount');
 
     // 日期默认今天，备注清空，谁送的也清空
     document.getElementById('entry-date').value = todayStr();
@@ -3394,14 +3478,16 @@
 
   /** 保存这一笔 */
   function saveSheet() {
-    const v = evalExpr(entryExpr);
-    if (v === null || v <= 0) { alert('金额不对'); return; }
     if (!selectedCategoryId) { alert('先选个分类'); return; }
 
     const data = loadData();
-    const cents = Math.round(v * 100);
     const dateVal = document.getElementById('entry-date').value || todayStr();
     const noteVal = document.getElementById('entry-note').value.trim();
+
+    // 金额来自「账户 + 金额」那些行，总额 = 各行相加
+    const payments = readEntryRows();
+    const cents = payments.reduce((s, p) => s + p.amount, 0);
+    if (cents <= 0) { alert('金额要大于 0'); return; }
 
     // 人情往来：收到东西不动钱；收到钱 / 送出钱要挑一个自己的账户
     if (isItemCategory(data, selectedCategoryId)) {
@@ -3429,18 +3515,8 @@
       return;
     }
 
-    if (!entryAccountId) { alert('先选个账户'); return; }
-
     const root = rootOf(data, selectedCategoryId);
     const direction = root && root.direction === 'in' ? 'in' : 'out';
-
-    // 有分摊用分摊，没有就是「一个账户付全部」
-    const payments = entryPayments.length
-      ? entryPayments.map(p => ({ accountId: p.accountId, amount: p.amount }))
-      : [{ accountId: entryAccountId, amount: cents }];
-
-    const sum = payments.reduce((s, p) => s + p.amount, 0);
-    if (sum !== cents) { alert('分摊合计和金额对不上，重新分一下'); return; }
 
     data.txns.push({
       id: uid(),
