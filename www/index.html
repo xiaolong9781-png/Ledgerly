@@ -28,29 +28,39 @@
       padding-bottom: env(safe-area-inset-bottom);
     }
 
-    header {
-      display: flex; align-items: center; justify-content: space-between;
-      padding: 20px 20px 8px;
+    /* 顶部页签：分段控件。四等分，选中的那段白底浮起来，像 iOS 那种 */
+    .tabs {
+      display: flex; gap: 3px; flex: none;
+      margin: 12px 16px 10px;
+      padding: 3px;
+      background: #e5e5eb;
+      border-radius: 11px;
     }
-    header h1 { font-size: 26px; margin: 0; letter-spacing: 1px; }
-
-    /* 顶部页签：账户 / 分类 */
-    .tabs { display: flex; gap: 8px; padding: 0 20px 12px; }
     .tabs button {
-      padding: 8px 18px; border-radius: 20px; border: none; font-size: 15px;
-      background: #e8e8ed; color: var(--text); cursor: pointer;
+      flex: 1; padding: 7px 0; border: none; border-radius: 9px;
+      background: transparent; color: #5f5f66;
+      font-size: 14px; font-weight: 500; cursor: pointer;
+      transition: background .15s, color .15s;
     }
-    .tabs button.active { background: var(--text); color: #fff; }
+    .tabs button.active {
+      background: #fff; color: var(--text); font-weight: 600;
+      box-shadow: 0 1px 3px rgba(0, 0, 0, .13);
+    }
 
-    main { flex: 1; overflow-y: auto; padding: 4px 16px 24px; }
+    /* 底部留够空：右下角 ＋ 和左下角 ☰ 是浮在上面的，别把最后一条内容挡住 */
+    main { flex: 1; overflow-y: auto; padding: 2px 16px 92px; }
 
-    /* 四棵树标签 */
-    .tree-tabs { display: flex; gap: 8px; margin-bottom: 14px; }
+    /* 四棵树标签：比页签小一号、颜色更淡，看着就是「页签下面的筛选」，不像第三行导航 */
+    .tree-tabs { display: flex; gap: 6px; margin-bottom: 12px; flex-wrap: wrap; }
     .tree-tabs button {
-      flex: 1; padding: 11px 0; border-radius: 10px; border: none;
-      background: #e8e8ed; color: var(--text); font-size: 16px; cursor: pointer;
+      padding: 7px 15px; border-radius: 15px; border: none;
+      background: transparent; color: var(--sub);
+      font-size: 14px; font-weight: 500; cursor: pointer;
     }
-    .tree-tabs button.active { background: var(--accent); color: #fff; }
+    .tree-tabs button.active {
+      background: rgba(10, 132, 255, .13);
+      color: var(--accent); font-weight: 600;
+    }
 
     /* 账户列表项 */
     .item {
@@ -402,33 +412,33 @@
     .stat-row .line span:last-child { font-variant-numeric: tabular-nums; color: var(--sub); }
 
     /* 支出：淡红 */
-    .stat-block.out { background: #fdf3f2; border-color: #f2d6d1; }
-    .stat-block.out .stat-title span,
-    .stat-block.out .stat-title b { color: #b1382c; }
-    .stat-block.out .bar { background: #f4dcd8; }
+    .stat-block.stat-out { background: #fdf3f2; border-color: #f2d6d1; }
+    .stat-block.stat-out .stat-title span,
+    .stat-block.stat-out .stat-title b { color: #b1382c; }
+    .stat-block.stat-out .bar { background: #f4dcd8; }
 
     /* 收入：淡绿 */
-    .stat-block.in { background: #f0f8f3; border-color: #cfe6d8; }
-    .stat-block.in .stat-title span,
-    .stat-block.in .stat-title b { color: #1e7a3d; }
-    .stat-block.in .bar { background: #d7ebde; }
+    .stat-block.stat-in { background: #f0f8f3; border-color: #cfe6d8; }
+    .stat-block.stat-in .stat-title span,
+    .stat-block.stat-in .stat-title b { color: #1e7a3d; }
+    .stat-block.stat-in .bar { background: #d7ebde; }
 
     /* 校准：淡黄 */
     .stat-block.adjust { background: #fff8e8; border-color: #f0dca8; }
     .stat-block.adjust .stat-title span,
     .stat-block.adjust .stat-title b { color: #b26a00; }
 
-    /* 物品：淡紫 */
-    .stat-block.item { background: #f6f2fc; border-color: #ddd2ef; }
-    .stat-block.item .stat-title span,
-    .stat-block.item .stat-title b { color: #6b4a9e; }
-    .stat-block.item .bar { background: #e3d9f2; }
+    /* 物品：淡紫。注意别用 .item 这个类名，账户列表的 .item 是 display:flex，会串味 */
+    .stat-block.stat-item { background: #f6f2fc; border-color: #ddd2ef; }
+    .stat-block.stat-item .stat-title span,
+    .stat-block.stat-item .stat-title b { color: #6b4a9e; }
+    .stat-block.stat-item .bar { background: #e3d9f2; }
 
     .bar { height: 8px; border-radius: 4px; background: #e8e8ed; overflow: hidden; }
     .bar i { display: block; height: 100%; background: var(--accent); border-radius: 4px; }
-    .bar.out i { background: #d9634f; }
-    .bar.in i { background: #34a853; }
-    .bar.item i { background: #7d5ba6; }
+    .bar.bar-out i { background: #d9634f; }
+    .bar.bar-in i { background: #34a853; }
+    .bar.bar-item i { background: #7d5ba6; }
 
     /* 流水筛选 */
     .filter-bar { display: flex; align-items: center; gap: 8px; padding: 0 2px 10px; }
@@ -475,11 +485,9 @@
 <body>
   <!-- ============================================================
        页面结构
+       顶上不放标题：手机上「分类」两个字出现两次太占地方，
+       页签本身就是标题。所以直接是页签 + 内容。
        ============================================================ -->
-  <header>
-    <h1 id="page-title">账户</h1>
-  </header>
-
   <nav class="tabs">
     <button data-tab="accounts" class="active">账户</button>
     <button data-tab="categories">分类</button>
@@ -1048,7 +1056,6 @@
   // ---------- 通用界面状态 ----------
 
   const listEl = document.getElementById('list');
-  const pageTitle = document.getElementById('page-title');
 
   let currentTab = 'accounts';   // accounts | categories
   let currentTreeId = null;      // 当前选中的分类树
@@ -1061,19 +1068,15 @@
     const fab = document.getElementById('fab');
 
     if (currentTab === 'accounts') {
-      pageTitle.textContent = '账户';
       fab.classList.add('show');
       renderAccounts();
     } else if (currentTab === 'categories') {
-      pageTitle.textContent = '分类';
       fab.classList.add('show');
       renderCategories();
     } else if (currentTab === 'ledger') {
-      pageTitle.textContent = '流水';
       fab.classList.remove('show');
       renderLedger();
     } else {
-      pageTitle.textContent = '统计';
       fab.classList.remove('show');
       renderStats();
     }
@@ -1363,7 +1366,7 @@
         run: () => document.getElementById('backup-file').click()
       },
       {
-        text: '完整备份（JSON）',
+        text: '无损备份（JSON）',
         run: exportBackup
       },
       {
@@ -1830,8 +1833,7 @@
     }
 
     renderStatBlock('物品', bucket, 'item', {
-      blockClass: 'item',
-      note: '别人给你的实物，按估值算，不算收支、不动余额'
+      note: '别人给的实物，按估值算，不算收支'
     });
   }
 
@@ -1893,8 +1895,8 @@
     for (const v of bucket.values()) total += v.amount;
 
     const block = document.createElement('div');
-    // kind 就是 out / in / item，样式直接按它上色
-    block.className = 'stat-block ' + kind + (opts.blockClass ? ' ' + opts.blockClass : '');
+    // 加 stat- 前缀，避免跟账户列表的 .item 撞名（那个是 display:flex）
+    block.className = 'stat-block stat-' + kind;
 
     const head = document.createElement('div');
     head.className = 'stat-title';
@@ -1943,7 +1945,7 @@
       line.appendChild(amt);
 
       const bar = document.createElement('div');
-      bar.className = 'bar ' + kind;
+      bar.className = 'bar bar-' + kind;
       const fill = document.createElement('i');
       fill.style.width = pct + '%';
       bar.appendChild(fill);
@@ -2939,7 +2941,7 @@
     URL.revokeObjectURL(url);
   }
 
-  /** 把所有数据导成一个 JSON 文件下载下来（完整备份，只有本 App 能还原） */
+  /** 把所有数据导成一个 JSON 文件下载下来（无损备份，只有本 App 能还原） */
   function exportBackup() {
     const data = loadData();
     downloadBlob(JSON.stringify(data, null, 2), 'application/json',
@@ -2953,7 +2955,7 @@
   //   · 校准导成一条普通流水，类别写「校准」，正数是收入、负数是支出
   //   · 账户初始资金不在表里（那不是流水，是起点）
   //   · 分类只有两层：类别 + 二级分类，更深的部分用 "午餐/鱼" 这种斜杠路径表示
-  // 要完整还原，用「完整备份（JSON）」。
+  // 要完整还原，用「无损备份（JSON）」。
 
   const EXPORT_HEADER = ['日期', '类型', '金额', '类别', '二级分类', '账户', '转出账户', '转入账户', '备注'];
 
