@@ -193,6 +193,8 @@
     .dir-choice button.on { border-color: var(--accent); background: rgba(10, 132, 255, .12); color: var(--accent); }
     /* 账户类型只有两个选项 */
     .dir-choice.kind-choice { grid-template-columns: repeat(2, 1fr); }
+    /* 人情往来：收到东西 / 收到钱 / 送出钱，一行三个 */
+    #entry-flow { grid-template-columns: repeat(3, 1fr); margin-bottom: 10px; }
     .danger {
       width: 100%; margin-top: 12px; padding: 12px; border: none; border-radius: 10px;
       background: transparent; color: var(--danger); font-size: 15px; cursor: pointer;
@@ -531,8 +533,15 @@
 
     <button id="sheet-account" class="entry-account">账户</button>
 
-    <!-- 只有记物品才出现：谁送的（他人账户），也可以不指定 -->
-    <button id="sheet-giver" class="entry-account" hidden>谁送的：未指定</button>
+    <!-- 只有人情往来才出现：收到东西 / 收到钱 / 送出钱 -->
+    <div class="dir-choice" id="entry-flow" hidden>
+      <button type="button" data-flow="item" class="on">收到东西</button>
+      <button type="button" data-flow="in">收到钱</button>
+      <button type="button" data-flow="out">送出钱</button>
+    </div>
+
+    <!-- 只有人情往来才出现：对方是谁（他人账户），也可以不指定 -->
+    <button id="sheet-giver" class="entry-account" hidden>对方：未指定</button>
 
     <div class="entry-meta">
       <input type="date" id="entry-date">
@@ -860,14 +869,18 @@
       gift.direction = 'transfer';
     }
 
-    // 2. 没有物品树也补一棵（物品 = 别人买给你/送你的实物，不碰资金账户）
+    // 2. 「物品」树改名叫「人情往来」（里面既有收进来的东西，也有送出去/收进来的钱）
+    const itemTree = data.categories.find(c => c.parentId === null && c.direction === 'item');
+    if (itemTree && itemTree.name === '物品') itemTree.name = '人情往来';
+
+    // 2.5 没有就补一棵
     const hasItem = data.categories.some(c => c.parentId === null && c.direction === 'item');
     if (!hasItem) {
       const maxOrder = data.categories
         .filter(c => c.parentId === null)
         .reduce((m, c) => Math.max(m, c.order || 0), 0);
       data.categories.push({
-        id: 'tree-item', parentId: null, name: '物品', order: maxOrder + 1, direction: 'item'
+        id: 'tree-item', parentId: null, name: '人情往来', order: maxOrder + 1, direction: 'item'
       });
     }
 
@@ -1014,7 +1027,7 @@
     const trees = [
       { id: 'tree-expense', name: '支出', direction: 'out', children: ['衣', '食', '住', '行', '娱', '医', '杂'] },
       { id: 'tree-income', name: '收入', direction: 'in', children: [] },
-      { id: 'tree-item', name: '物品', direction: 'item', children: [] }
+      { id: 'tree-item', name: '人情往来', direction: 'item', children: [] }
     ];
 
     trees.forEach((t, ti) => {
@@ -1076,6 +1089,10 @@
         // 转账：转出方扣，转入方加
         if (t.accountId === account.id) balance -= t.amount;
         if (t.toAccountId === account.id) balance += t.amount;
+      } else if (t.type === 'item') {
+        // 人情往来：收到钱加、送出钱减；收到东西不动账户
+        if (t.flow === 'in' && t.accountId === account.id) balance += t.amount;
+        if (t.flow === 'out' && t.accountId === account.id) balance -= t.amount;
       } else if (t.type === 'adjust') {
         // 校准调整
         if (t.accountId === account.id) balance += t.amount;
@@ -1351,13 +1368,17 @@
           amt.className = 'amt transfer';
           amt.textContent = (t.amount >= 0 ? '+' : '-') + formatMoney(Math.abs(t.amount));
         } else if (t.type === 'item') {
-          // 物品：别人买给你/送你的实物，只有估值，不经过账户，也不算收支
-          cat.textContent = categoryPath(data, t.categoryId);
+          // 人情往来：收到东西（不动钱）/ 收到钱 / 送出钱
           const giver = data.accounts.find(a => a.id === t.otherId);
           const giverName = giver ? giver.name : (t.giver || '');
-          acc.textContent = [giverName ? giverName + ' 送的' : '', t.note].filter(Boolean).join(' · ') || '物品';
+          const who = giverName
+            ? (t.flow === 'out' ? '给 ' + giverName : giverName + ' 送的')
+            : '';
+
+          cat.textContent = categoryPath(data, t.categoryId);
+          acc.textContent = [who, t.note].filter(Boolean).join(' · ') || '人情往来';
           amt.className = 'amt item';
-          amt.textContent = formatMoney(t.amount);
+          amt.textContent = (t.flow === 'out' ? '-' : t.flow === 'in' ? '+' : '') + formatMoney(t.amount);
         } else {
           // 普通记账：支出 / 收入
           cat.textContent = categoryPath(data, t.categoryId);
@@ -1976,26 +1997,54 @@
   }
 
   /**
-   * 物品单独一块。
-   * 别人买给你、送你的实物（冰箱、衣服…），是真资产，但不是钱：
-   * 不算支出、不算收入、不动任何账户余额。所以这里只报估值合计。
+   * 人情往来单独一块。
+   * 三种：送出去的钱（动我的资金）、收到的钱（也动我的资金）、收到的东西（不动资金）。
+   * 这一块不算进支出/收入的合计，单独看。
    */
   function renderItemBlock(data, month) {
     const list = data.txns.filter(t => t.type === 'item' && (t.date || '').startsWith(month));
-
-    // 这个月没有物品就整块不出现，不占地方
     if (list.length === 0) return;
 
-    const bucket = new Map();
+    let out = 0, got = 0, goods = 0;
     for (const t of list) {
-      const second = secondLevelOf(data, t.categoryId);
-      const key = second ? second.id : 'unknown';
-      const prev = bucket.get(key) || { name: second ? second.name : '未分类', amount: 0 };
-      prev.amount += t.amount;
-      bucket.set(key, prev);
+      if (t.flow === 'out') out += t.amount;
+      else if (t.flow === 'in') got += t.amount;
+      else goods += t.amount;
     }
 
-    renderStatBlock('物品', bucket, 'item', { simple: true });
+    const block = document.createElement('div');
+    block.className = 'stat-block stat-item';
+
+    const head = document.createElement('div');
+    head.className = 'stat-title';
+    head.innerHTML = '<span>人情往来</span><b></b>';
+    head.querySelector('b').textContent = formatMoney(out + got + goods);
+    block.appendChild(head);
+
+    const rows = [
+      { name: '送出去', amount: out, sign: '-' },
+      { name: '收到的钱', amount: got, sign: '+' },
+      { name: '收到的东西', amount: goods, sign: '' }
+    ];
+
+    for (const r of rows) {
+      const row = document.createElement('div');
+      row.className = 'stat-row';
+      const line = document.createElement('div');
+      line.className = 'line';
+
+      const name = document.createElement('span');
+      name.textContent = r.name;
+      const amt = document.createElement('span');
+      amt.textContent = r.sign + formatMoney(r.amount);
+
+      line.appendChild(name);
+      line.appendChild(amt);
+      row.appendChild(line);
+      block.appendChild(row);
+    }
+
+    listEl.appendChild(block);
   }
 
   /** 校准单独一块：本月的调整净额，按账户列出来 */
@@ -2466,7 +2515,8 @@
   let entryAccountId = null;     // 只有一个账户时，从哪个账户出/进
   let entryExpr = '0';           // 金额算式，比如 "35" 或 "100+40"
   let entryPayments = [];        // 分摊明细：[{ accountId, amount（分） }]，空表示不分摊
-  let entryGiverId = null;       // 物品记「谁送的」：他人账户的 id，空表示不指定
+  let entryGiverId = null;       // 人情往来：对方是谁（他人账户的 id），空表示不指定
+  let entryFlow = 'item';        // 人情往来：item 收到东西 / in 收到钱 / out 送出钱
 
   // 数字键盘的键，3 列 4 行
   const KEYS = ['7', '8', '9', '4', '5', '6', '1', '2', '3', '.', '0', 'back'];
@@ -2535,17 +2585,31 @@
 
     sheetPath.textContent = selectedCategoryId ? categoryPath(data, selectedCategoryId) : '未选择分类';
 
-    // 物品不经过账户，整个账户按钮藏起来
-    sheetAccountBtn.hidden = itemMode;
-    // 「谁送的」只有记物品才问，选的是他人账户，也可以不指定
+    // 人情往来：收到东西不动账户；收到钱 / 送出钱要选一个自己的账户
+    const moneyFlow = itemMode && entryFlow !== 'item';
+    sheetAccountBtn.hidden = itemMode && !moneyFlow;
+
+    const flowRow = document.getElementById('entry-flow');
+    flowRow.hidden = !itemMode;
+    if (itemMode) {
+      for (const b of flowRow.querySelectorAll('[data-flow]')) {
+        b.classList.toggle('on', b.dataset.flow === entryFlow);
+      }
+    }
+
     const giverBtn = document.getElementById('sheet-giver');
     giverBtn.hidden = !itemMode;
     if (itemMode) {
       const g = data.accounts.find(a => a.id === entryGiverId);
-      giverBtn.textContent = g ? '谁送的：' + g.name : '谁送的：未指定';
+      giverBtn.textContent = (entryFlow === 'out' ? '送给：' : '对方：') + (g ? g.name : '未指定');
     }
 
-    if (itemMode) {
+    if (itemMode && moneyFlow) {
+      const acc = data.accounts.find(a => a.id === entryAccountId);
+      sheetAccountBtn.textContent = acc
+        ? (entryFlow === 'out' ? '从 ' : '进到 ') + acc.name + '　' + formatMoney(accountBalance(acc, data.txns))
+        : '资金账户';
+    } else if (itemMode) {
       sheetAccountBtn.textContent = '';
     } else if (entryPayments.length > 1) {
       // 组合支付就显示「现金 100.00 + 微信 40.00」，否则显示单个资金账户
@@ -2611,14 +2675,15 @@
     const data = loadData();
     const itemMode = isItemCategory(data, selectedCategoryId);
 
-    // 物品不动钱，没账户也能记；支出、收入必须有资金账户
-    if (!itemMode) {
-      if (myAccounts(data).length === 0) { alert('还没有资金账户，先去「账户」里加一个'); return; }
+    // 支出、收入必须有资金账户；人情往来「收到东西」不需要，但「收到钱/送出钱」要
+    if (!itemMode && myAccounts(data).length === 0) {
+      alert('还没有资金账户，先去「账户」里加一个');
+      return;
+    }
 
-      // 之前选的账户如果被删了，退回第一个
-      if (!myAccounts(data).some(a => a.id === entryAccountId)) {
-        entryAccountId = data.accounts[0].id;
-      }
+    // 不管记哪一类，先把资金账户兜个底（人情往来选到钱的时候直接能用）
+    if (myAccounts(data).length > 0 && !myAccounts(data).some(a => a.id === entryAccountId)) {
+      entryAccountId = myAccounts(data)[0].id;
     }
 
     entryExpr = '0';
@@ -2627,6 +2692,7 @@
     document.getElementById('entry-date').value = todayStr();
     document.getElementById('entry-note').value = '';
     entryGiverId = null;
+    entryFlow = 'item';
 
     renderSheet();
     sheetEl.classList.add('on');
@@ -2887,12 +2953,18 @@
     const dateVal = document.getElementById('entry-date').value || todayStr();
     const noteVal = document.getElementById('entry-note').value.trim();
 
-    // 物品：只记实物和估值，不经过任何账户，余额不受影响
+    // 人情往来：收到东西不动钱；收到钱 / 送出钱要挑一个自己的账户
     if (isItemCategory(data, selectedCategoryId)) {
+      const moneyFlow = entryFlow !== 'item';
+
+      if (moneyFlow && !entryAccountId) { alert('先选一个资金账户'); return; }
+
       data.txns.push({
         id: uid(),
         type: 'item',
+        flow: entryFlow,                       // item 收到东西 / in 收到钱 / out 送出钱
         amount: cents,
+        accountId: moneyFlow ? entryAccountId : null,
         categoryId: selectedCategoryId,
         giver: '',
         otherId: entryGiverId || null,
@@ -3007,6 +3079,14 @@
   });
 
   document.getElementById('sheet-giver').addEventListener('click', () => openGiverPick('sheet'));
+
+  // 人情往来：收到东西 / 收到钱 / 送出钱
+  for (const b of document.querySelectorAll('[data-flow]')) {
+    b.addEventListener('click', () => {
+      entryFlow = b.dataset.flow;
+      renderSheet();
+    });
+  }
   document.getElementById('txn-giver').addEventListener('click', () => openGiverPick('edit'));
 
   // ---------- 转账 ----------
@@ -3591,7 +3671,7 @@
     const categories = [
       { id: 'tree-expense', parentId: null, name: '支出', order: 0, direction: 'out' },
       { id: 'tree-income', parentId: null, name: '收入', order: 1, direction: 'in' },
-      { id: 'tree-item', parentId: null, name: '物品', order: 2, direction: 'item' }
+      { id: 'tree-item', parentId: null, name: '人情往来', order: 2, direction: 'item' }
     ];
     const catMap = new Map();
     const txns = [];
@@ -3816,7 +3896,7 @@
       categories: [
         { id: 'tree-expense', parentId: null, name: '支出', order: 0, direction: 'out' },
         { id: 'tree-income', parentId: null, name: '收入', order: 1, direction: 'in' },
-        { id: 'tree-item', parentId: null, name: '物品', order: 2, direction: 'item' }
+        { id: 'tree-item', parentId: null, name: '人情往来', order: 2, direction: 'item' }
       ],
       txns: txns
     };
