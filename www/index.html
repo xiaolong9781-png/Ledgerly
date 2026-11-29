@@ -1361,7 +1361,10 @@
     });
   }
 
-  function openFavor() {
+  let editingFavorId = null;   // 不为空 = 正在改一笔已有的人情往来
+
+  function openFavor(txn) {
+    editingFavorId = txn ? txn.id : null;
     const data = loadData();
     const all = data.accounts.filter(a => !a.archived);
     if (all.length === 0) { alert('还没有账户，先去「账户」里加一个'); return; }
@@ -1376,6 +1379,74 @@
 
     renderFavorLists();
     buildFavorKeypad();
+
+    // 改已有的一笔：把两边的账户和金额灌进去
+    if (txn) {
+      const rebuild = (boxId, list, accounts) => {
+        const box = document.getElementById(boxId);
+        box.innerHTML = '';
+
+        const add = document.createElement('button');
+        add.type = 'button';
+        add.className = 'split-add';
+        add.textContent = '＋ 添加账户';
+        add.style.marginTop = '6px';
+        box.appendChild(add);
+
+        const accountsArr = accounts;
+        const addRow = (aid, amt) => {
+          const row = document.createElement('div');
+          row.className = 'favor-row';
+
+          const sel = document.createElement('select');
+          sel.className = 'favor-select';
+          for (const acc of accountsArr) sel.appendChild(new Option(acc.name, acc.id));
+          if (aid) sel.value = aid;
+
+          const inp = document.createElement('input');
+          inp.type = 'text';
+          inp.inputMode = 'decimal';
+          inp.placeholder = '0.00';
+          inp.className = 'favor-amount';
+          inp.dataset.accountId = sel.value;
+          if (amt) inp.value = (amt / 100).toFixed(2);
+
+          sel.addEventListener('change', () => { inp.dataset.accountId = sel.value; });
+          inp.addEventListener('focus', () => { favorTarget = inp; });
+
+          const del = document.createElement('button');
+          del.type = 'button';
+          del.className = 'split-del';
+          del.textContent = '×';
+          del.addEventListener('click', () => {
+            if (box.querySelectorAll('.favor-row').length <= 1) return;
+            row.remove();
+          });
+
+          row.appendChild(sel);
+          row.appendChild(inp);
+          row.appendChild(del);
+          box.insertBefore(row, add);
+        };
+
+        add.addEventListener('click', () => addRow());
+        if (list && list.length) for (const p of list) addRow(p.accountId, p.amount);
+        else addRow();
+      };
+
+      const mineAcc = data.accounts.filter(a => a.kind !== 'other' && !a.archived);
+      const otherAcc = data.accounts.filter(a => a.kind === 'other' && !a.archived);
+
+      document.getElementById('favor-from-title').textContent = '从';
+      document.getElementById('favor-to-title').textContent = '到';
+      rebuild('favor-from-list', txn.fromList, (txn.fromList || []).some(p => mineAcc.some(a => a.id === p.accountId)) ? mineAcc : otherAcc);
+      rebuild('favor-to-list', txn.toList, (txn.toList || []).some(p => otherAcc.some(a => a.id === p.accountId)) ? otherAcc : mineAcc);
+
+      document.getElementById('favor-count').checked = txn.counted !== false;
+      document.getElementById('favor-date').value = txn.date || todayStr();
+      document.getElementById('favor-note').value = txn.note || '';
+    }
+
     favorTarget = document.querySelector('#favor-from-list .favor-amount');
     document.getElementById('favor-expr').textContent = '0';
     document.getElementById('favor').showModal();
@@ -1483,6 +1554,24 @@
     if (to.length === 0) { alert('「到」这边至少填一个金额'); return; }
 
     const total = from.reduce((s, p) => s + p.amount, 0);
+
+    if (editingFavorId) {
+      const t = data.txns.find(x => x.id === editingFavorId);
+      if (t) {
+        t.counted = document.getElementById('favor-count').checked;
+        t.fromList = from;
+        t.toList = to;
+        t.amount = total;
+        t.date = document.getElementById('favor-date').value || todayStr();
+        t.note = document.getElementById('favor-note').value.trim();
+      }
+      editingFavorId = null;
+      favorActive = false;
+      saveData(data);
+      document.getElementById('favor').close();
+      render();
+      return;
+    }
 
     data.txns.push({
       id: uid(),
@@ -4288,6 +4377,13 @@
   function openTxnEdit(t) {
     editingTxnId = t.id;
     const data = loadData();
+
+    // 人情往来：直接复用「人情往来」那个面板来改
+    if (t.type === 'transfer' && t.favor) {
+      openFavor(t);
+      return;
+    }
+
     editIsNormal = t.type === 'normal';
 
     const line = document.getElementById('txn-cat-line');
