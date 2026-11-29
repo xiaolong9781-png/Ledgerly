@@ -15,6 +15,7 @@ import os from 'node:os';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const WWW = path.join(ROOT, 'www');
+const RELEASE = path.join(ROOT, 'release');
 const DATA_DIR = path.join(ROOT, 'data');
 const DATA_FILE = path.join(DATA_DIR, 'dev-data.json');
 
@@ -58,13 +59,54 @@ function readBody(req) {
   });
 }
 
-const server = http.createServer(async (req, res) => {
-  const url = new URL(req.url, 'http://' + (req.headers.host || 'localhost'));
+/** 在 release/ 里找版本号最大的那个 ledgerly-vX.Y.apk */
+function findLatestApk() {
+  let best = null;
+
+  for (const name of fs.existsSync(RELEASE) ? fs.readdirSync(RELEASE) : []) {
+    const m = /^ledgerly-v([\d.]+)\.apk$/.exec(name);
+    if (!m) continue;
+
+    const parts = m[1].split('.').map(Number);
+    if (!best || cmpVersion(parts, best.parts) > 0) {
+      best = { name, version: m[1], parts };
+    }
+  }
+
+  return best;
+}
+
+function cmpVersion(a, b) {
+  const len = Math.max(a.length, b.length);
+  for (let i = 0; i < len; i++) {
+    const x = a[i] || 0;
+    const y = b[i] || 0;
+    if (x !== y) return x - y;
+  }
+  return 0;
+}
+
+const server = http.createServer(async (req, res) => {  const url = new URL(req.url, 'http://' + (req.headers.host || 'localhost'));
   const pathname = decodeURIComponent(url.pathname);
 
   // ---------- 数据接口 ----------
   if (pathname === '/api/ping') {
     sendJson(res, 200, { ok: true, file: path.relative(ROOT, DATA_FILE) });
+    return;
+  }
+
+  // 最新的安装包：给手机上的「检查更新」用
+  if (pathname === '/api/latest') {
+    const latest = findLatestApk();
+    if (!latest) {
+      sendJson(res, 200, { ok: false, version: '', apk: '' });
+      return;
+    }
+    sendJson(res, 200, {
+      ok: true,
+      version: latest.version,
+      apk: '/release/' + latest.name
+    });
     return;
   }
 
@@ -107,11 +149,17 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
-  let rel = pathname === '/' ? '/index.html' : pathname;
-  const filePath = path.join(WWW, rel);
+  // 安装包：/release/xxx.apk 直接从 release 目录取
+  const isRelease = pathname.startsWith('/release/');
+  const baseDir = isRelease ? RELEASE : WWW;
+  const rel = isRelease
+    ? pathname.slice('/release'.length)
+    : (pathname === '/' ? '/index.html' : pathname);
+
+  const filePath = path.join(baseDir, rel);
 
   // 防目录穿越
-  if (!filePath.startsWith(WWW)) {
+  if (!filePath.startsWith(baseDir)) {
     sendJson(res, 403, { ok: false, error: '越界' });
     return;
   }
@@ -144,6 +192,7 @@ server.listen(PORT, '0.0.0.0', () => {
   console.log('  电脑本机：  http://localhost:' + PORT + '/');
   for (const ip of ips) console.log('  手机同网：  http://' + ip + ':' + PORT + '/');
   console.log('  数据文件：  ' + DATA_FILE);
+  console.log('  最新安装包：' + (findLatestApk() ? findLatestApk().name : '（release 里还没有）'));
   console.log('');
   console.log('  手机打不开？依次看：① 手机和电脑连的是不是同一个 Wi-Fi');
   console.log('  ② Windows 防火墙弹窗点了「允许」没有 ③ 路由器有没有开「AP 隔离」');

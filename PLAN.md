@@ -181,5 +181,10 @@ npm 用 `npm.cmd`（`npm.ps1` 被系统策略挡），缓存指向 `.tools\npm-c
 ## 9. 已知风险
 
 - **卸载 App 会丢数据**（私有目录一起删）；防这个只能导出 JSON 到手机外面
+- **Windows 防火墙的「阻止」规则会盖掉「允许」规则**：第一次跑 `node tools/dev-server.mjs` 如果弹出的提示被点掉，系统会建两条 `node.exe` 的阻止规则（TCP+UDP），之后手机怎么都连不上电脑。删掉它们就好：
+  ```
+  netsh advfirewall firewall delete rule name=node.exe dir=in
+  ```
+- 电脑的局域网 IP 会变（换网络、重连），App 里的「检查更新」会先试记住的地址，连不上会弹框问一次
 - 推送偶尔因代理断开失败，重试即可
 - 测试脚本要 jsdom，`npm install jsdom --no-save` 会因为 `--no-save` 修剪其他临时包，用完注意
