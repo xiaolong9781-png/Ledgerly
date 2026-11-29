@@ -25,32 +25,36 @@
       background: var(--bg); color: var(--text);
       font-family: -apple-system, "Segoe UI", "Microsoft YaHei", system-ui, sans-serif;
       display: flex; flex-direction: column;
-      padding-bottom: env(safe-area-inset-bottom);
     }
 
-    /* 顶部页签：分段控件。四等分，选中的那段白底浮起来，像 iOS 那种 */
-    .tabs {
-      display: flex; gap: 3px; flex: none;
-      margin: 12px 16px 10px;
-      padding: 3px;
-      background: #e5e5eb;
-      border-radius: 11px;
+    /* 底部导航：四个页签，选中变蓝加粗，跟大部分手机软件一样在屏幕下方 */
+    .bottom-nav {
+      flex: none; display: flex;
+      background: #fff; border-top: 1px solid var(--line);
+      padding-bottom: env(safe-area-inset-bottom, 0px);
     }
-    .tabs button {
-      flex: 1; padding: 7px 0; border: none; border-radius: 9px;
-      background: transparent; color: #5f5f66;
-      font-size: 14px; font-weight: 500; cursor: pointer;
-      transition: background .15s, color .15s;
+    .bottom-nav button {
+      flex: 1; padding: 10px 0 11px; border: none; background: transparent;
+      font-size: 13px; color: var(--sub); cursor: pointer;
     }
-    .tabs button.active {
-      background: #fff; color: var(--text); font-weight: 600;
-      box-shadow: 0 1px 3px rgba(0, 0, 0, .13);
-    }
+    .bottom-nav button.active { color: var(--accent); font-weight: 600; }
 
-    /* 底部留够空：右下角 ＋ 和左下角 ☰ 是浮在上面的，别把最后一条内容挡住 */
-    main { flex: 1; overflow-y: auto; padding: 2px 16px 92px; }
+    main { flex: 1; overflow-y: auto; padding: 12px 16px 20px; }
 
-    /* 四棵树标签：比页签小一号、颜色更淡，看着就是「页签下面的筛选」，不像第三行导航 */
+    /* 首页里横贯整屏的「记一笔」 */
+    .record-btn {
+      width: 100%; margin: 4px 0 14px; padding: 13px 0;
+      border: none; border-radius: 12px; cursor: pointer;
+      background: var(--accent); color: #fff;
+      font-size: 16px; font-weight: 600;
+      box-shadow: 0 3px 10px rgba(10, 132, 255, .3);
+    }
+    .record-btn:active { background: #0a76e0; }
+
+    /* 系统页的每一行 */
+    .sys-row.danger-row { color: var(--danger); }
+
+    /* 四棵树标签：比导航小一号、颜色更淡，看着就是「筛选」不是第二层导航 */
     .tree-tabs { display: flex; gap: 6px; margin-bottom: 12px; flex-wrap: wrap; }
     .tree-tabs button {
       padding: 7px 15px; border-radius: 15px; border: none;
@@ -185,30 +189,12 @@
     .txn-cat-line { font-size: 14px; color: var(--sub); margin: 0 0 14px; line-height: 1.5; }
     .field-tip { font-size: 12px; color: var(--sub); margin: -8px 0 12px; line-height: 1.5; }
 
-    /* 左下角系统菜单按钮：灰色小圆，一直挂在左下角，不跟着页签变 */
-    #sys-btn {
-      position: fixed; left: 18px; bottom: 26px;
-      width: 48px; height: 48px; border-radius: 24px; border: none;
-      background: #e3e3e9; color: #5a5a60;
-      font-size: 19px; line-height: 1;
-      box-shadow: 0 4px 14px rgba(0, 0, 0, .12); cursor: pointer; z-index: 5;
-    }
-    #sys-btn:active { background: #d8d8e0; }
     .sys-version {
-      margin: 14px 0 0; text-align: center;
+      margin: 18px 0 0; text-align: center;
       font-size: 12px; color: var(--sub); letter-spacing: .5px;
     }
 
     /* ============ 记一笔（底部面板） ============ */
-    #fab {
-      position: fixed; right: 18px; bottom: 26px;
-      width: 56px; height: 56px; border-radius: 28px; border: none;
-      background: var(--accent); color: #fff; font-size: 28px; line-height: 1;
-      box-shadow: 0 4px 16px rgba(10, 132, 255, .35); cursor: pointer; z-index: 5;
-      display: none;
-    }
-    #fab.show { display: block; }
-
     .sheet {
       position: fixed; left: 0; right: 0; bottom: 0; z-index: 20;
       background: var(--bg);
@@ -493,20 +479,15 @@
        顶上不放标题：手机上「分类」两个字出现两次太占地方，
        页签本身就是标题。所以直接是页签 + 内容。
        ============================================================ -->
-  <nav class="tabs">
-    <button data-tab="accounts" class="active">账户</button>
-    <button data-tab="categories">分类</button>
-    <button data-tab="ledger">流水</button>
-    <button data-tab="stats">统计</button>
-  </nav>
-
   <main id="list"></main>
 
-  <!-- 右下角悬浮按钮：打开记一笔 -->
-  <button id="fab" aria-label="记一笔">＋</button>
-
-  <!-- 左下角系统菜单：导出 / 导入 / 重置。跟哪一页无关，所以吊在页面外面 -->
-  <button id="sys-btn" aria-label="系统菜单">☰</button>
+  <!-- 底部导航：首页 / 账户 / 统计 / 系统。跟大部分手机软件一样放在下面 -->
+  <nav class="bottom-nav">
+    <button data-tab="home" class="active">首页</button>
+    <button data-tab="accounts">账户</button>
+    <button data-tab="stats">统计</button>
+    <button data-tab="system">系统</button>
+  </nav>
 
   <input type="file" id="backup-file" accept="*/*" hidden>
 
@@ -678,16 +659,6 @@
       <button id="reset-all">全部重置（恢复初始状态）</button>
       <button id="reset-cancel" class="danger" style="margin-top:0">取消</button>
     </div>
-  </dialog>
-
-  <!-- 系统菜单：左下角 ☰ 打开 -->
-  <dialog id="sys-menu">
-    <h2>系统</h2>
-    <div class="picker-body" id="sys-body"></div>
-    <div class="actions">
-      <button data-close="sys-menu">关闭</button>
-    </div>
-    <p class="sys-version" id="sys-version"></p>
   </dialog>
 
   <!-- 选择资金账户 -->
@@ -1062,29 +1033,57 @@
 
   const listEl = document.getElementById('list');
 
-  let currentTab = 'accounts';   // accounts | categories
+  let currentTab = 'home';   // home | accounts | stats | system
   let currentTreeId = null;      // 当前选中的分类树
   let expandedPath = [];         // 当前展开的路径：从树的根往下，每个展开的节点 id
 
   // ---------- 渲染入口 ----------
 
   function render() {
-    listEl.innerHTML = '';
-    const fab = document.getElementById('fab');
+    // 首页把分类和流水拼在一页，重画时别把人家的滚动位置弄丢
+    const keepScroll = listEl.scrollTop;
 
-    if (currentTab === 'accounts') {
-      fab.classList.add('show');
+    listEl.innerHTML = '';
+
+    if (currentTab === 'home') {
+      renderHome();
+    } else if (currentTab === 'accounts') {
       renderAccounts();
-    } else if (currentTab === 'categories') {
-      fab.classList.add('show');
-      renderCategories();
-    } else if (currentTab === 'ledger') {
-      fab.classList.remove('show');
-      renderLedger();
-    } else {
-      fab.classList.remove('show');
+    } else if (currentTab === 'stats') {
       renderStats();
+    } else {
+      renderSystem();
     }
+
+    listEl.scrollTop = keepScroll;
+  }
+
+  /**
+   * 首页 = 分类（上） + 记一笔 + 流水（下）。
+   * 记账时最常看的就是这两块，合在一页，选完分类直接往下就能记。
+   */
+  function renderHome() {
+    const catBox = document.createElement('div');
+    renderCategories(catBox);
+    listEl.appendChild(catBox);
+
+    listEl.appendChild(recordButton());
+
+    const ledgerBox = document.createElement('div');
+    renderLedger(ledgerBox);
+    listEl.appendChild(ledgerBox);
+  }
+
+  /** 横贯整屏的「记一笔」：没选分类就提醒先去上面点一个 */
+  function recordButton() {
+    const btn = document.createElement('button');
+    btn.className = 'record-btn';
+    btn.textContent = '＋ 记一笔';
+    btn.addEventListener('click', () => {
+      if (!selectedCategoryId) { alert('先在上面点一个分类，再记这一笔'); return; }
+      openSheet();
+    });
+    return btn;
   }
 
   // ---------- 流水页 ----------
@@ -1125,7 +1124,9 @@
     }).join(' + ');
   }
 
-  function renderLedger() {
+  // rootEl 不传就往整页写；首页要把「分类」和「流水」拼在一起，会传各自的容器进来
+  function renderLedger(rootEl) {
+    const box = rootEl || listEl;
     const data = loadData();
     if (!ledgerMonth) ledgerMonth = currentMonthStr();
 
@@ -1152,7 +1153,7 @@
     bar.appendChild(prev);
     bar.appendChild(label);
     bar.appendChild(next);
-    listEl.appendChild(bar);
+    box.appendChild(bar);
 
     // 筛选条
     const fbar = document.createElement('div');
@@ -1189,7 +1190,7 @@
       fbar.appendChild(tag);
     }
 
-    listEl.appendChild(fbar);
+    box.appendChild(fbar);
 
     // 这个月的流水（含转账、校准）
     let list = data.txns.filter(t => (t.date || '').startsWith(ledgerMonth));
@@ -1218,13 +1219,13 @@
     sum.innerHTML = '<span class="out">支出<b></b></span><span class="in">收入<b></b></span>';
     sum.querySelector('.out b').textContent = formatMoney(outSum);
     sum.querySelector('.in b').textContent = formatMoney(inSum);
-    listEl.appendChild(sum);
+    box.appendChild(sum);
 
     if (list.length === 0) {
       const empty = document.createElement('div');
       empty.className = 'empty';
       empty.textContent = '这个月还没有记账';
-      listEl.appendChild(empty);
+      box.appendChild(empty);
       return;
     }
 
@@ -1262,7 +1263,7 @@
 
       head.appendChild(left);
       head.appendChild(right);
-      listEl.appendChild(head);
+      box.appendChild(head);
 
       for (const t of items) {
         const row = document.createElement('div');
@@ -1313,7 +1314,7 @@
         leftEl.appendChild(acc);
         row.appendChild(leftEl);
         row.appendChild(amt);
-        listEl.appendChild(row);
+        box.appendChild(row);
       }
     }
   }
@@ -1323,8 +1324,17 @@
   function renderAccounts() {
     const data = loadData();
 
+    const addBtn = document.createElement('button');
+    addBtn.className = 'record-btn';
+    addBtn.textContent = '＋ 添加账户';
+    addBtn.addEventListener('click', () => openAccountEditor(null));
+    listEl.appendChild(addBtn);
+
     if (data.accounts.length === 0) {
-      listEl.innerHTML = '<div class="empty">还没有账户<br>点右下角的 ＋ 添加第一个</div>';
+      const empty = document.createElement('div');
+      empty.className = 'empty';
+      empty.textContent = '还没有账户，点上面的 ＋ 添加第一个';
+      listEl.appendChild(empty);
       return;
     }
 
@@ -1354,13 +1364,10 @@
     }
   }
 
-  // ---------- 系统菜单（左下角 ☰） ----------
+  // ---------- 系统页 ----------
 
-  /** 导出、导入、重置这三件事跟哪一页都无关，统一收到左下角的小按钮里 */
-  function openSysMenu() {
-    const body = document.getElementById('sys-body');
-    body.innerHTML = '';
-
+  /** 导出、导入、备份、重置 —— 跟哪一页都无关，单独一页 */
+  function renderSystem() {
     const rows = [
       {
         text: '导出数据（CSV / Excel）',
@@ -1376,26 +1383,24 @@
       },
       {
         text: '重置数据',
-        run: () => document.getElementById('reset-data').showModal()
+        run: () => document.getElementById('reset-data').showModal(),
+        danger: true
       }
     ];
 
     for (const r of rows) {
       const row = document.createElement('div');
-      row.className = 'picker-row';
+      row.className = 'item sys-row' + (r.danger ? ' danger-row' : '');
       row.textContent = r.text;
-      row.addEventListener('click', () => {
-        document.getElementById('sys-menu').close();
-        r.run();
-      });
-      body.appendChild(row);
+      row.addEventListener('click', r.run);
+      listEl.appendChild(row);
     }
 
-    document.getElementById('sys-version').textContent = '记账 ' + APP_VERSION;
-    document.getElementById('sys-menu').showModal();
+    const ver = document.createElement('div');
+    ver.className = 'sys-version';
+    ver.textContent = '记账 ' + APP_VERSION;
+    listEl.appendChild(ver);
   }
-
-  document.getElementById('sys-btn').addEventListener('click', openSysMenu);
 
   // ---------- 分类页 ----------
 
@@ -1406,14 +1411,16 @@
       .sort((a, b) => a.order - b.order);
   }
 
-  function renderCategories() {
+  // rootEl 不传就往整页写（首页会传一个容器进来）
+  function renderCategories(rootEl) {
+    const box = rootEl || listEl;
     const data = loadData();
     const trees = data.categories
       .filter(c => c.parentId === null)
       .sort((a, b) => a.order - b.order);
 
     if (trees.length === 0) {
-      listEl.innerHTML = '<div class="empty">还没有分类树</div>';
+      box.innerHTML = '<div class="empty">还没有分类树</div>';
       return;
     }
 
@@ -1437,22 +1444,22 @@
       });
       tabBar.appendChild(b);
     }
-    listEl.appendChild(tabBar);
+    box.appendChild(tabBar);
 
     const tree = trees.find(t => t.id === currentTreeId);
 
     // 转账和物品都不是「收支」，各给一行小字说明，免得看不懂
     if (tree.direction === 'transfer') {
-      listEl.appendChild(treeHint('同一笔钱在自己口袋之间挪，比如现金 → 微信。不算收支，只改各账户余额。'));
+      box.appendChild(treeHint('同一笔钱在自己口袋之间挪，比如现金 → 微信。不算收支，只改各账户余额。'));
     } else if (tree.direction === 'item') {
-      listEl.appendChild(treeHint('别人买给你、送你的实物（冰箱、衣服）。按估值记一笔，不扣任何账户，也不算收支。'));
+      box.appendChild(treeHint('别人买给你、送你的实物（冰箱、衣服）。按估值记一笔，不扣任何账户，也不算收支。'));
     }
 
     // 转账树：下面挂的是资金账户
     if (tree.direction === 'transfer') {
-      listEl.appendChild(renderAccountsGrid(data));
+      box.appendChild(renderAccountsGrid(data));
     } else {
-      listEl.appendChild(renderLevel(data, tree.id, 0));
+      box.appendChild(renderLevel(data, tree.id, 0));
     }
   }
 
@@ -2225,7 +2232,7 @@
   // ---------- 页签、添加按钮、关闭 ----------
 
   // 页签顺序：左右滑动也按这个顺序走，首尾相接像圆筒
-  const TAB_ORDER = ['accounts', 'categories', 'ledger', 'stats'];
+  const TAB_ORDER = ['home', 'accounts', 'stats', 'system'];
 
   /**
    * 切到某一页。dir 是滑动来的方向（'l' 往左翻、'r' 往右翻），
@@ -2238,11 +2245,14 @@
     expandedPath = [];
     closeSheet();
 
-    for (const b of document.querySelectorAll('.tabs button')) {
+    for (const b of document.querySelectorAll('.bottom-nav button')) {
       b.classList.toggle('active', b.dataset.tab === tab);
     }
 
     render();
+
+    // 换页要回到顶部，别停在上一页的滚动位置
+    listEl.scrollTop = 0;
 
     if (dir) {
       listEl.classList.remove('slide-l', 'slide-r');
@@ -2251,7 +2261,7 @@
     }
   }
 
-  for (const btn of document.querySelectorAll('.tabs button')) {
+  for (const btn of document.querySelectorAll('.bottom-nav button')) {
     btn.addEventListener('click', () => switchTab(btn.dataset.tab));
   }
 
@@ -3802,7 +3812,7 @@
     /** 这些地方起手不翻页：输入框、键盘、弹窗、底部记账面板 */
     function shouldIgnore(target) {
       if (!target || !target.closest) return true;
-      return !!target.closest('input, select, textarea, .keypad, .split-rows, dialog, .sheet, #fab');
+      return !!target.closest('input, select, textarea, .keypad, .split-rows, dialog, .sheet, .record-btn');
     }
 
     document.addEventListener('touchstart', (e) => {
@@ -3867,14 +3877,6 @@
 
   // ---------- 记一笔的按钮绑定 ----------
 
-  document.getElementById('fab').addEventListener('click', () => {
-    if (currentTab === 'accounts') {
-      openAccountEditor(null);
-    } else if (currentTab === 'categories') {
-      openSheet();
-    }
-    // 流水和统计页不显示这个按钮，这里不用处理
-  });
   document.getElementById('sheet-close').addEventListener('click', closeSheet);
   sheetAccountBtn.addEventListener('click', openAccountPick);
   document.getElementById('sheet-save').addEventListener('click', saveSheet);
