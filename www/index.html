@@ -44,7 +44,7 @@
 
     main { flex: 1; overflow-y: auto; padding: 4px 16px 24px; }
 
-    /* 三棵树标签 */
+    /* 四棵树标签 */
     .tree-tabs { display: flex; gap: 8px; margin-bottom: 14px; }
     .tree-tabs button {
       flex: 1; padding: 11px 0; border-radius: 10px; border: none;
@@ -136,9 +136,10 @@
       font-size: 16px; cursor: pointer; background: #eceff3; color: var(--text);
     }
     .actions .primary { background: var(--accent); color: #fff; }
-    .dir-choice { display: flex; gap: 10px; margin-bottom: 14px; }
+    /* 四棵树，一行四个 */
+    .dir-choice { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-bottom: 14px; }
     .dir-choice button {
-      flex: 1; padding: 11px; border-radius: 10px; border: 1px solid var(--line);
+      padding: 10px 2px; border-radius: 10px; border: 1px solid var(--line);
       background: #fafafa; color: var(--text); font-size: 15px; cursor: pointer;
     }
     .dir-choice button.on { border-color: var(--accent); background: rgba(10, 132, 255, .12); color: var(--accent); }
@@ -175,6 +176,8 @@
       flex: 1; padding: 13px; border: none; border-radius: 11px;
       background: #e8e8ed; color: var(--text); font-size: 15px; cursor: pointer;
     }
+    .backup-bar + .backup-bar { margin-top: 10px; }
+    .backup-bar button.quiet { color: var(--danger); }
 
     /* ============ 记一笔（底部面板） ============ */
     #fab {
@@ -362,6 +365,8 @@
     .txn .amt.out { color: var(--text); }
     .txn .amt.in { color: #34a853; }
     .txn .amt.transfer { color: var(--sub); font-weight: 500; }
+    /* 物品：不是钱，用紫色跟收支分开，金额前面不带正负号 */
+    .txn .amt.item { color: #7d5ba6; font-weight: 500; }
 
     /* ============ 统计页 ============ */
     .stat-block { margin-bottom: 22px; }
@@ -385,9 +390,19 @@
     }
     .stat-block.adjust .stat-title span,
     .stat-block.adjust .stat-title b { color: #b26a00; }
+    /* 物品块：紫色底，跟校准块一样单独分出来 */
+    .stat-block.item {
+      background: #f5f1fb;
+      border: 1px solid #ddd2ef;
+      border-radius: 12px;
+      padding: 12px 14px;
+    }
+    .stat-block.item .stat-title span,
+    .stat-block.item .stat-title b { color: #6b4a9e; }
     .bar { height: 8px; border-radius: 4px; background: #e8e8ed; overflow: hidden; }
     .bar i { display: block; height: 100%; background: var(--accent); border-radius: 4px; }
     .bar.in i { background: #34a853; }
+    .bar.item i { background: #7d5ba6; }
 
     /* 流水筛选 */
     .filter-bar { display: flex; align-items: center; gap: 8px; padding: 0 2px 10px; }
@@ -415,6 +430,19 @@
       user-select: none;
     }
     .picker-row .label { cursor: pointer; }
+
+    /* ============ 左右滑动切页 ============
+       翻页时内容轻轻滑进来一点点，让人知道是翻过去的，不是刷新了 */
+    @keyframes slide-in-left {
+      from { transform: translateX(16px); opacity: .45; }
+      to { transform: none; opacity: 1; }
+    }
+    @keyframes slide-in-right {
+      from { transform: translateX(-16px); opacity: .45; }
+      to { transform: none; opacity: 1; }
+    }
+    #list.slide-l { animation: slide-in-left .17s ease-out; }
+    #list.slide-r { animation: slide-in-right .17s ease-out; }
   </style>
 </head>
 
@@ -588,6 +616,17 @@
     </div>
   </dialog>
 
+  <!-- 重置数据 -->
+  <dialog id="reset-data">
+    <h2>重置数据</h2>
+    <p class="txn-cat-line">这一步不能撤销。想留底稿就先「导出备份」。</p>
+    <div class="import-actions">
+      <button id="reset-txns">清空流水（留账户和分类）</button>
+      <button id="reset-all">全部重置（恢复初始状态）</button>
+      <button id="reset-cancel" class="danger" style="margin-top:0">取消</button>
+    </div>
+  </dialog>
+
   <!-- 选择资金账户 -->
   <dialog id="account-pick">
     <h2>资金账户</h2>
@@ -607,7 +646,7 @@
     <label>初始资金（元）
       <input id="a-balance" type="text" inputmode="decimal" placeholder="0.00" autocomplete="off">
     </label>
-    <p id="a-balance-tip" class="field-tip" hidden>建好后不能改。要调余额，用下面的「校准余额」。</p>
+    <p id="a-balance-tip" class="field-tip" hidden>改这里只是挪动「记账开始前的起点」，历史流水不变，余额会跟着平移。要按现在实际的余额对齐，用下面的「校准余额」。</p>
     <div class="actions">
       <button data-close="account-editor">取消</button>
       <button id="a-save" class="primary">保存</button>
@@ -647,6 +686,7 @@
         <button type="button" data-dir="out" class="on">支出</button>
         <button type="button" data-dir="in">收入</button>
         <button type="button" data-dir="transfer">转账</button>
+        <button type="button" data-dir="item">物品</button>
       </div>
     </div>
     <div class="actions">
@@ -669,9 +709,10 @@
   //
   // 两块功能：
   //   1. 账户管理
-  //   2. 分类管理：三棵树（支出 / 收入 / 转账），网格布局，同页折叠
+  //   2. 分类管理：四棵树（支出 / 收入 / 转账 / 物品），网格布局，同页折叠
   //
-  // 数据全部存在浏览器本机（localStorage），不联网、不上传。
+  // 数据全部存在本机，不联网、不上传。
+  //   App 里存在私有目录的文件；电脑浏览器测试时存在 localStorage 或开发服务器的文件里。
   //
   // 数据结构：
   //
@@ -682,10 +723,16 @@
   //     ],
   //     categories: [
   //       { id, parentId（null=根节点/一棵树）, name, order, direction }
-  //       direction 只有根节点有：out（支出）/ in（收入）/ transfer（转账）
+  //       direction 只有根节点有：out（支出）/ in（收入）/ transfer（转账）/ item（物品）
   //     ],
   //     txns: []
   //   }
+  //
+  // 一笔流水（txns 里的一项）有四种 type：
+  //   normal   普通记账：{ amount, direction(out|in), payments[], categoryId, date, note }
+  //   transfer 转账    ：{ amount, accountId（从）, toAccountId（到）, date, note }
+  //   adjust   校准    ：{ amount（差额，可正可负）, accountId, date, note }
+  //   item     物品    ：{ amount（估值）, categoryId, date, note } —— 不碰任何账户余额
   //
   // 金额一律用"分"存整数（125000 表示 1250.00 元），避免小数误差。
   // ==========================================================================
@@ -698,15 +745,10 @@
   let memoryData = null;
 
   // 调试用：地址后面加 #reset 打开，会清空本机数据，回到全新状态
+  let wantReset = false;
   if (location.hash === '#reset') {
-    localStorage.removeItem(STORAGE_KEY);
-    memoryData = null;
-
-    const fs = (window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.Filesystem) || null;
-    if (fs) fs.deleteFile({ path: DATA_FILE, directory: 'DATA' }).catch(() => {});
-
+    wantReset = true;
     location.hash = '';
-    setTimeout(() => location.reload(), 60);
   }
 
   // ---------- 读写数据 ----------
@@ -739,6 +781,17 @@
       });
     }
 
+    // 2.5 没有物品树也补一棵（物品 = 别人买给你/送你的实物，不碰资金账户）
+    const hasItem = data.categories.some(c => c.parentId === null && c.direction === 'item');
+    if (!hasItem) {
+      const maxOrder = data.categories
+        .filter(c => c.parentId === null)
+        .reduce((m, c) => Math.max(m, c.order || 0), 0);
+      data.categories.push({
+        id: 'tree-item', parentId: null, name: '物品', order: maxOrder + 1, direction: 'item'
+      });
+    }
+
     // 3. 支出树第一次遇到且没有子分类时，补上预置的七个大类
     //    seededExpense 标记保证「用户删光了也不会又被补回来」
     const expenseTree = data.categories.find(c => c.parentId === null && c.direction === 'out');
@@ -758,6 +811,12 @@
   function saveData(data) {
     memoryData = JSON.parse(JSON.stringify(data));
 
+    // 网页 + 开发服务器：直接写电脑上的文件
+    if (apiMode) {
+      persistToApi(memoryData);
+      return;
+    }
+
     // 主存储：App 私有目录里的文件
     persistToFile(memoryData);
 
@@ -774,6 +833,50 @@
   /** Capacitor 的文件系统插件；在纯浏览器里没有这个对象 */
   function filePlugin() {
     return (window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.Filesystem) || null;
+  }
+
+  // ---------- 开发服务器的数据接口（只在跑 tools/dev-server.mjs 时存在） ----------
+  //
+  // 好处：手机/电脑用浏览器测试时，账本存成电脑上的真文件，刷新不丢，
+  // 也能先把清洗好的测试数据灌进去。APK 里没有这个接口，探测失败就走私有目录。
+
+  let apiMode = false;
+
+  async function probeApi() {
+    try {
+      const res = await fetch('api/ping', { cache: 'no-store' });
+      if (!res.ok) return false;
+      const body = await res.json();
+      return !!(body && body.ok);
+    } catch (err) {
+      return false;
+    }
+  }
+
+  async function loadFromApi() {
+    if (!apiMode) return null;
+    try {
+      const res = await fetch('api/data', { cache: 'no-store' });
+      if (!res.ok) return null;
+      const body = await res.json();
+      // 还没存过账本时，服务端回的是 { ok: true, data: null }
+      if (body && Array.isArray(body.accounts)) return body;
+      return null;
+    } catch (err) {
+      return null;
+    }
+  }
+
+  async function persistToApi(data) {
+    try {
+      await fetch('api/data', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(data)
+      });
+    } catch (err) {
+      console.warn('写开发服务器失败', err);
+    }
   }
 
   /**
@@ -814,7 +917,7 @@
     }
   }
 
-  /** 三棵预设树：支出带七个大类，收入、转账为空
+  /** 四棵预设树：支出带七个大类，收入、转账、物品为空
    *  这里用固定 id 而不是随机 id，保证同样的数据每次读出来 id 都一样 */
   function defaultCategories() {
     const result = [];
@@ -822,7 +925,8 @@
     const trees = [
       { id: 'tree-expense', name: '支出', direction: 'out', children: ['衣', '食', '住', '行', '娱', '医', '杂'] },
       { id: 'tree-income', name: '收入', direction: 'in', children: [] },
-      { id: 'tree-transfer', name: '转账', direction: 'transfer', children: [] }
+      { id: 'tree-transfer', name: '转账', direction: 'transfer', children: [] },
+      { id: 'tree-item', name: '物品', direction: 'item', children: [] }
     ];
 
     trees.forEach((t, ti) => {
@@ -1128,7 +1232,14 @@
           acc.textContent = a ? a.name : '已删除';
           amt.className = 'amt transfer';
           amt.textContent = (t.amount >= 0 ? '+' : '-') + formatMoney(Math.abs(t.amount));
+        } else if (t.type === 'item') {
+          // 物品：别人买给你/送你的实物，只有估值，不经过账户，也不算收支
+          cat.textContent = categoryPath(data, t.categoryId);
+          acc.textContent = '物品' + (t.note ? ' · ' + t.note : '');
+          amt.className = 'amt item';
+          amt.textContent = formatMoney(t.amount);
         } else {
+          // 普通记账：支出 / 收入
           cat.textContent = categoryPath(data, t.categoryId);
           acc.textContent = accountNamesOf(data, t) + (t.note ? ' · ' + t.note : '');
           amt.className = 'amt ' + (t.direction === 'in' ? 'in' : 'out');
@@ -1185,7 +1296,7 @@
     appendBackupBar();
   }
 
-  /** 账户列表底部的「导出 / 导入备份」按钮 */
+  /** 账户列表底部的「导出 / 导入备份」+「重置数据」 */
   function appendBackupBar() {
     const bar = document.createElement('div');
     bar.className = 'backup-bar';
@@ -1201,6 +1312,17 @@
     bar.appendChild(exp);
     bar.appendChild(imp);
     listEl.appendChild(bar);
+
+    const bar2 = document.createElement('div');
+    bar2.className = 'backup-bar';
+
+    const reset = document.createElement('button');
+    reset.className = 'quiet';
+    reset.textContent = '重置数据';
+    reset.addEventListener('click', () => document.getElementById('reset-data').showModal());
+
+    bar2.appendChild(reset);
+    listEl.appendChild(bar2);
   }
 
   // ---------- 分类页 ----------
@@ -1229,7 +1351,7 @@
       expandedPath = [];
     }
 
-    // 三棵树横排标签
+    // 四棵树横排标签
     const tabBar = document.createElement('div');
     tabBar.className = 'tree-tabs';
     for (const tree of trees) {
@@ -1619,6 +1741,33 @@
     renderStatBlock('支出', groups.out, 'out');
     renderAdjustBlock(data, month);
     renderStatBlock('收入', groups.in, 'in');
+    renderItemBlock(data, month);
+  }
+
+  /**
+   * 物品单独一块。
+   * 别人买给你、送你的实物（冰箱、衣服…），是真资产，但不是钱：
+   * 不算支出、不算收入、不动任何账户余额。所以这里只报估值合计。
+   */
+  function renderItemBlock(data, month) {
+    const list = data.txns.filter(t => t.type === 'item' && (t.date || '').startsWith(month));
+
+    // 这个月没有物品就整块不出现，不占地方
+    if (list.length === 0) return;
+
+    const bucket = new Map();
+    for (const t of list) {
+      const second = secondLevelOf(data, t.categoryId);
+      const key = second ? second.id : 'unknown';
+      const prev = bucket.get(key) || { name: second ? second.name : '未分类', amount: 0 };
+      prev.amount += t.amount;
+      bucket.set(key, prev);
+    }
+
+    renderStatBlock('物品', bucket, 'item', {
+      blockClass: 'item',
+      note: '别人给你的实物，按估值算，不算收支、不动余额'
+    });
   }
 
   /** 校准单独一块：本月的调整净额，按账户列出来 */
@@ -1672,12 +1821,14 @@
   }
 
   /** 画一块统计：标题 + 每个大类的条形 */
-  function renderStatBlock(title, bucket, kind) {
+  function renderStatBlock(title, bucket, kind, opts) {
+    opts = opts || {};
+
     let total = 0;
     for (const v of bucket.values()) total += v.amount;
 
     const block = document.createElement('div');
-    block.className = 'stat-block';
+    block.className = 'stat-block' + (opts.blockClass ? ' ' + opts.blockClass : '');
 
     const head = document.createElement('div');
     head.className = 'stat-title';
@@ -1686,11 +1837,20 @@
     head.querySelector('b').textContent = formatMoney(total);
     block.appendChild(head);
 
+    // 一句说明，讲清这块跟收支的区别
+    if (opts.note) {
+      const note = document.createElement('div');
+      note.className = 'empty-tip';
+      note.style.padding = '0 2px 10px';
+      note.textContent = opts.note;
+      block.appendChild(note);
+    }
+
     if (bucket.size === 0) {
       const empty = document.createElement('div');
       empty.className = 'empty';
       empty.style.padding = '16px';
-      empty.textContent = '这个月还没有' + title;
+      empty.textContent = opts.emptyText || ('这个月还没有' + title);
       block.appendChild(empty);
       listEl.appendChild(block);
       return;
@@ -1744,7 +1904,7 @@
    */
   function monthRange(data) {
     const months = data.txns
-      .filter(t => t.type === 'normal' && t.date)
+      .filter(t => (t.type === 'normal' || t.type === 'item') && t.date)
       .map(t => t.date.slice(0, 7))
       .filter(Boolean);
 
@@ -1819,7 +1979,7 @@
     accountTitle.textContent = account ? '编辑账户' : '添加账户';
     aName.value = account ? account.name : '';
     aBalance.value = account ? (account.initialBalance / 100).toFixed(2) : '';
-    aBalance.disabled = !!account;
+    aBalance.disabled = false;
     document.getElementById('a-balance-tip').hidden = !account;
     aDelete.hidden = !account;
     document.getElementById('a-adjust').hidden = !account;
@@ -1839,8 +1999,20 @@
 
     if (editingAccountId) {
       const acc = data.accounts.find(a => a.id === editingAccountId);
-      // 初始资金建好后不允许改，只改名字；余额用「校准余额」调
-      if (acc) { acc.name = name; }
+      if (acc) {
+        // 初始资金可以改：它只是「记账开始前的起点」，不动任何历史流水，
+        // 只是把整个账户的余额平移一下。所以改之前问一句。
+        if (cents !== acc.initialBalance) {
+          const ok = confirm(
+            '把「' + name + '」的初始资金从 ' + formatMoney(acc.initialBalance) +
+            ' 改成 ' + formatMoney(cents) + '？\n' +
+            '历史流水不变，账户余额会跟着平移。'
+          );
+          if (!ok) return;
+        }
+        acc.name = name;
+        acc.initialBalance = cents;
+      }
     } else {
       data.accounts.push({
         id: uid(), name: name, initialBalance: cents,
@@ -1969,16 +2141,35 @@
 
   // ---------- 页签、添加按钮、关闭 ----------
 
+  // 页签顺序：左右滑动也按这个顺序走，首尾相接像圆筒
+  const TAB_ORDER = ['accounts', 'categories', 'ledger', 'stats'];
+
+  /**
+   * 切到某一页。dir 是滑动来的方向（'l' 往左翻、'r' 往右翻），
+   * 传入时播一个很短的滑入动画，让人知道是「翻页」而不是「刷新」。
+   */
+  function switchTab(tab, dir) {
+    if (!TAB_ORDER.includes(tab)) return;
+
+    currentTab = tab;
+    expandedPath = [];
+    closeSheet();
+
+    for (const b of document.querySelectorAll('.tabs button')) {
+      b.classList.toggle('active', b.dataset.tab === tab);
+    }
+
+    render();
+
+    if (dir) {
+      listEl.classList.remove('slide-l', 'slide-r');
+      void listEl.offsetWidth; // 强制重排，动画才会重新播
+      listEl.classList.add(dir === 'l' ? 'slide-l' : 'slide-r');
+    }
+  }
+
   for (const btn of document.querySelectorAll('.tabs button')) {
-    btn.addEventListener('click', () => {
-      currentTab = btn.dataset.tab;
-      expandedPath = [];
-      closeSheet();
-      for (const b of document.querySelectorAll('.tabs button')) {
-        b.classList.toggle('active', b === btn);
-      }
-      render();
-    });
+    btn.addEventListener('click', () => switchTab(btn.dataset.tab));
   }
 
   for (const btn of document.querySelectorAll('[data-dir]')) {
@@ -2080,11 +2271,17 @@
   /** 刷新底部面板上的文字：分类路径、账户、算式、结果 */
   function renderSheet() {
     const data = loadData();
+    const itemMode = isItemCategory(data, selectedCategoryId);
 
     sheetPath.textContent = selectedCategoryId ? categoryPath(data, selectedCategoryId) : '未选择分类';
 
-    // 组合支付就显示「现金 100.00 + 微信 40.00」，否则显示单个资金账户
-    if (entryPayments.length > 1) {
+    // 物品不经过账户，整个账户按钮藏起来
+    sheetAccountBtn.hidden = itemMode;
+
+    if (itemMode) {
+      sheetAccountBtn.textContent = '';
+    } else if (entryPayments.length > 1) {
+      // 组合支付就显示「现金 100.00 + 微信 40.00」，否则显示单个资金账户
       sheetAccountBtn.textContent = '组合支付：' + entryPayments.map(p => {
         const a = data.accounts.find(x => x.id === p.accountId);
         return (a ? a.name : '已删除账户') + ' ' + formatMoney(p.amount);
@@ -2126,6 +2323,13 @@
     return cur;
   }
 
+  /** 这个分类是不是属于「物品」树 —— 物品不碰资金账户 */
+  function isItemCategory(data, nodeId) {
+    if (!nodeId) return false;
+    const root = rootOf(data, nodeId);
+    return !!(root && root.direction === 'item');
+  }
+
   function todayStr() {
     const d = new Date();
     const m = String(d.getMonth() + 1).padStart(2, '0');
@@ -2138,12 +2342,18 @@
     if (!selectedCategoryId) { alert('先在分类里点选一个分类，再点 ＋'); return; }
 
     const data = loadData();
-    if (data.accounts.length === 0) { alert('还没有资金账户，先去「账户」里加一个'); return; }
+    const itemMode = isItemCategory(data, selectedCategoryId);
 
-    // 之前选的账户如果被删了，退回第一个
-    if (!data.accounts.some(a => a.id === entryAccountId)) {
-      entryAccountId = data.accounts[0].id;
+    // 物品不动钱，没账户也能记；其余三棵树必须有资金账户
+    if (!itemMode) {
+      if (data.accounts.length === 0) { alert('还没有资金账户，先去「账户」里加一个'); return; }
+
+      // 之前选的账户如果被删了，退回第一个
+      if (!data.accounts.some(a => a.id === entryAccountId)) {
+        entryAccountId = data.accounts[0].id;
+      }
     }
+
     entryExpr = '0';
 
     // 日期默认今天，备注清空
@@ -2402,10 +2612,32 @@
     const v = evalExpr(entryExpr);
     if (v === null || v <= 0) { alert('金额不对'); return; }
     if (!selectedCategoryId) { alert('先选个分类'); return; }
-    if (!entryAccountId) { alert('先选个账户'); return; }
 
     const data = loadData();
     const cents = Math.round(v * 100);
+    const dateVal = document.getElementById('entry-date').value || todayStr();
+    const noteVal = document.getElementById('entry-note').value.trim();
+
+    // 物品：只记实物和估值，不经过任何账户，余额不受影响
+    if (isItemCategory(data, selectedCategoryId)) {
+      data.txns.push({
+        id: uid(),
+        type: 'item',
+        amount: cents,
+        categoryId: selectedCategoryId,
+        date: dateVal,
+        note: noteVal,
+        createdAt: Date.now()
+      });
+
+      saveData(data);
+      closeSheet();
+      render();
+      return;
+    }
+
+    if (!entryAccountId) { alert('先选个账户'); return; }
+
     const root = rootOf(data, selectedCategoryId);
     const direction = root && root.direction === 'in' ? 'in' : 'out';
 
@@ -2416,9 +2648,6 @@
 
     const sum = payments.reduce((s, p) => s + p.amount, 0);
     if (sum !== cents) { alert('分摊合计和金额对不上，重新分一下'); return; }
-
-    const dateVal = document.getElementById('entry-date').value || todayStr();
-    const noteVal = document.getElementById('entry-note').value.trim();
 
     data.txns.push({
       id: uid(),
@@ -2685,7 +2914,9 @@
       let hit = current.accounts.find(a => a.name === inc.name);
       if (!hit) {
         hit = {
-          id: uid(), name: inc.name, initialBalance: 0,
+          id: uid(), name: inc.name,
+          // 合并导入时，新账户沿用导入数据里的初始资金，不要一律抹成 0
+          initialBalance: Number(inc.initialBalance) || 0,
           order: current.accounts.length, archived: false
         };
         current.accounts.push(hit);
@@ -2743,6 +2974,8 @@
         copy.toAccountId = accIdMap.get(copy.toAccountId) || copy.toAccountId;
       } else if (copy.type === 'adjust') {
         copy.accountId = accIdMap.get(copy.accountId) || copy.accountId;
+      } else if (copy.type === 'item') {
+        copy.categoryId = catIdMap.get(copy.categoryId) || copy.categoryId;
       }
 
       current.txns.push(copy);
@@ -3013,6 +3246,8 @@
     } else if (t.type === 'adjust') {
       const a = data.accounts.find(x => x.id === t.accountId);
       line.textContent = '校准：' + (a ? a.name : '已删除');
+    } else if (t.type === 'item') {
+      line.textContent = '物品：' + categoryPath(data, t.categoryId);
     } else {
       line.textContent = categoryPath(data, t.categoryId);
       editPayments = (t.payments || []).map(p => ({ accountId: p.accountId, amount: p.amount }));
@@ -3182,6 +3417,122 @@
     document.getElementById('import-choice').close();
   });
 
+  // ---------- 重置数据 ----------
+
+  document.getElementById('reset-cancel').addEventListener('click', () => {
+    document.getElementById('reset-data').close();
+  });
+
+  /** 第一档：只清流水，账户和分类留着（测试阶段最常用） */
+  document.getElementById('reset-txns').addEventListener('click', () => {
+    const data = loadData();
+    if (data.txns.length === 0) { alert('本来就没有流水'); return; }
+    if (!confirm('删掉全部 ' + data.txns.length + ' 笔流水？账户和分类都留着。')) return;
+
+    data.txns = [];
+    saveData(data);
+
+    document.getElementById('reset-data').close();
+    alert('流水已清空');
+    render();
+  });
+
+  /** 第二档：全部清空，恢复到刚装好时的样子 */
+  document.getElementById('reset-all').addEventListener('click', () => {
+    if (!confirm('账户、流水、分类全部清空，恢复到刚装好时的四棵树？')) return;
+    if (!confirm('真的清空？这一步不能撤销。要留底稿就先「导出备份」。')) return;
+
+    // 老版本可能还留着浏览器存储里的旧数据，一起抹掉，免得下次启动又被读回来
+    try { localStorage.removeItem(STORAGE_KEY); } catch (err) {}
+
+    saveData(emptyData());
+
+    // 界面上记着的选中状态也一并清掉
+    selectedCategoryId = null;
+    currentTreeId = null;
+    expandedPath = [];
+
+    document.getElementById('reset-data').close();
+    alert('已恢复到初始状态');
+    render();
+  });
+
+  // ---------- 左右滑动切页 ----------
+  //
+  // 手机上不用去点顶上那排按钮：手指横着划一下就翻页。
+  // 圆筒式：最后一页继续往左划回到第一页，第一页往右划到最后一页。
+
+  (function initSwipe() {
+    let startX = 0;
+    let startY = 0;
+    let tracking = false;
+
+    /** 这些地方起手不翻页：输入框、键盘、弹窗、底部记账面板 */
+    function shouldIgnore(target) {
+      if (!target || !target.closest) return true;
+      return !!target.closest('input, select, textarea, .keypad, .split-rows, dialog, .sheet, #fab');
+    }
+
+    document.addEventListener('touchstart', (e) => {
+      tracking = false;
+      if (e.touches.length !== 1) return;
+      if (sheetEl.classList.contains('on')) return;
+      if (document.querySelector('dialog[open]')) return;
+      if (shouldIgnore(e.target)) return;
+
+      startX = e.touches[0].clientX;
+      startY = e.touches[0].clientY;
+      tracking = true;
+    }, { passive: true });
+
+    document.addEventListener('touchmove', (e) => {
+      if (!tracking) return;
+      const dx = e.touches[0].clientX - startX;
+      const dy = e.touches[0].clientY - startY;
+      // 发现是竖着滑（在滚页面）就放弃，不要抢滚动手势
+      if (Math.abs(dy) > 14 && Math.abs(dy) > Math.abs(dx)) tracking = false;
+    }, { passive: true });
+
+    document.addEventListener('touchend', (e) => {
+      if (!tracking) return;
+      tracking = false;
+
+      const t = e.changedTouches[0];
+      const dx = t.clientX - startX;
+      const dy = t.clientY - startY;
+
+      if (Math.abs(dx) < 60) return;                       // 太短，不算滑动
+      if (Math.abs(dx) < Math.abs(dy) * 1.5) return;       // 斜着划，不算
+
+      const i = TAB_ORDER.indexOf(currentTab);
+      if (i < 0) return;
+
+      const next = dx < 0
+        ? (i + 1) % TAB_ORDER.length
+        : (i - 1 + TAB_ORDER.length) % TAB_ORDER.length;
+
+      switchTab(TAB_ORDER[next], dx < 0 ? 'l' : 'r');
+    }, { passive: true });
+
+    // 电脑上没触摸，用左右方向键代替，方便测试同一套逻辑
+    document.addEventListener('keydown', (e) => {
+      if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+      if (document.querySelector('dialog[open]') || sheetEl.classList.contains('on')) return;
+
+      const tag = (document.activeElement && document.activeElement.tagName) || '';
+      if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA') return;
+
+      const i = TAB_ORDER.indexOf(currentTab);
+      if (i < 0) return;
+
+      const next = e.key === 'ArrowRight'
+        ? (i + 1) % TAB_ORDER.length
+        : (i - 1 + TAB_ORDER.length) % TAB_ORDER.length;
+
+      switchTab(TAB_ORDER[next], e.key === 'ArrowRight' ? 'l' : 'r');
+    });
+  })();
+
   // ---------- 记一笔的按钮绑定 ----------
 
   document.getElementById('fab').addEventListener('click', () => {
@@ -3206,13 +3557,29 @@
   buildKeypad();
 
   (async function boot() {
-    // 主存储：App 私有目录的文件
-    const fromFile = await loadFromFile();
+    // 先探测开发服务器的数据接口（只有跑 tools/dev-server.mjs 时才有）
+    apiMode = await probeApi();
 
-    if (fromFile && Array.isArray(fromFile.accounts)) {
-      memoryData = fromFile;
-    } else {
-      // 文件里没有：可能是老版本留在 localStorage 里的数据，迁过来
+    // 地址带 #reset 打开：清空重来，不读旧数据
+    if (wantReset) {
+      try { localStorage.removeItem(STORAGE_KEY); } catch (err) {}
+
+      const fsOld = filePlugin();
+      if (fsOld) {
+        try { await fsOld.deleteFile({ path: DATA_FILE, directory: 'DATA' }); } catch (err) {}
+      }
+
+      memoryData = emptyData();
+      saveData(memoryData);
+      render();
+      return;
+    }
+
+    // 依次找：开发服务器的文件 → App 私有目录的文件 → 老版本留在 localStorage 的
+    let loaded = await loadFromApi();
+    if (!loaded) loaded = await loadFromFile();
+
+    if (!loaded) {
       let legacy = null;
       try {
         const raw = localStorage.getItem(STORAGE_KEY);
@@ -3220,16 +3587,19 @@
       } catch (err) {
         legacy = null;
       }
-
-      memoryData = (legacy && Array.isArray(legacy.accounts)) ? legacy : emptyData();
-      persistToFile(memoryData);
+      loaded = (legacy && Array.isArray(legacy.accounts)) ? legacy : emptyData();
     }
+
+    memoryData = loaded;
 
     if (!Array.isArray(memoryData.categories)) memoryData.categories = defaultCategories();
     if (!Array.isArray(memoryData.txns)) memoryData.txns = [];
 
     migrate(memoryData);
-    persistToFile(memoryData);
+
+    // 落一次盘：把迁移结果写回去
+    if (apiMode) persistToApi(memoryData);
+    else persistToFile(memoryData);
 
     render();
   })();
