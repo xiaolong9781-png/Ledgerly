@@ -196,18 +196,41 @@
     /* 人情往来：收到东西 / 收到钱 / 送出钱，一行三个 */
     #entry-flow { grid-template-columns: repeat(3, 1fr); margin-bottom: 10px; }
     /* 人情往来：两边每行「账户 + 金额」 */
-    .favor-head { font-size: 13px; color: var(--sub); margin: 12px 2px 6px; }
-    .favor-list { display: flex; flex-direction: column; gap: 6px; }
-    .favor-row { display: flex; align-items: center; gap: 8px; }
+    #favor { padding: 14px 16px; width: min(400px, 94vw); }
+    #favor h2 { font-size: 17px; margin: 0 0 6px; }
+    #favor .txn-cat-line { margin: 0 0 8px; font-size: 13px; }
+    #favor .dir-choice { margin-bottom: 8px; }
+    #favor .dir-choice button { padding: 7px 2px; font-size: 14px; }
+    .favor-head {
+      display: flex; align-items: center; justify-content: space-between;
+      font-size: 12px; color: var(--sub); margin: 6px 2px 4px;
+    }
+    .favor-list { display: flex; flex-direction: column; gap: 5px; }
+    .favor-row { display: flex; align-items: center; gap: 6px; }
     .favor-select {
-      flex: 1; min-width: 0; padding: 8px 10px; border: 1px solid var(--line);
-      border-radius: 9px; font-size: 15px; background: #fafafa; color: var(--text); outline: none;
+      flex: 1; min-width: 0; padding: 6px 8px; border: 1px solid var(--line);
+      border-radius: 8px; font-size: 14px; background: #fafafa; color: var(--text); outline: none;
     }
     .favor-amount {
-      width: 110px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 9px;
-      font-size: 15px; text-align: right; background: #fafafa; color: var(--text); outline: none;
+      width: 92px; padding: 6px 8px; border: 1px solid var(--line); border-radius: 8px;
+      font-size: 14px; text-align: right; background: #fafafa; color: var(--text); outline: none;
     }
-    .favor-amount:focus { border-color: var(--accent); }
+    .favor-add { padding: 4px 10px; font-size: 13px; border-radius: 7px; }
+    .favor-row .split-del { padding: 0 6px; font-size: 16px; }
+    .favor-count-line {
+      display: flex; align-items: center; gap: 6px;
+      font-size: 14px; margin: 8px 0 6px;
+    }
+    .favor-count-line input { width: auto; margin: 0; }
+    #favor .entry-meta { margin-bottom: 6px; }
+    #favor .entry-meta input { padding: 7px 9px; font-size: 14px; }
+    .favor-display { padding: 2px 4px 4px; }
+    .favor-display #favor-expr { font-size: 24px; font-weight: 600; }
+    .favor-ops button { padding: 7px 0; font-size: 16px; }
+    .favor-keypad { gap: 5px; }
+    .favor-keypad button { padding: 9px 0; font-size: 18px; border-radius: 9px; }
+    #favor .actions { margin-top: 8px; }
+    #favor .actions button { padding: 10px; font-size: 15px; }
 
     .danger {
       width: 100%; margin-top: 12px; padding: 12px; border: none; border-radius: 10px;
@@ -633,17 +656,27 @@
     <div class="favor-head" id="favor-to-title">到</div>
     <div class="favor-list" id="favor-to-list"></div>
 
-    <label style="display:flex;align-items:center;gap:8px;margin-top:10px;">
-      <input id="favor-count" type="checkbox" checked style="width:auto;margin:0;">
-      计入我的流水（关掉就只留记录，谁的钱都不动）
+    <label class="favor-count-line">
+      <input id="favor-count" type="checkbox" checked>
+      计入我的流水
     </label>
 
-    <label>日期
+    <div class="entry-meta">
       <input id="favor-date" type="date">
-    </label>
-    <label>备注
-      <input id="favor-note" type="text" placeholder="可选" autocomplete="off">
-    </label>
+      <input id="favor-note" type="text" placeholder="备注（可选）" autocomplete="off">
+    </div>
+
+    <div class="calc-display favor-display">
+      <div id="favor-expr">0</div>
+    </div>
+    <div class="entry-ops favor-ops">
+      <button type="button" data-fk="+">＋</button>
+      <button type="button" data-fk="-">−</button>
+      <button type="button" data-fk="*">×</button>
+      <button type="button" data-fk="/">÷</button>
+      <button type="button" id="favor-eq">＝</button>
+    </div>
+    <div class="keypad favor-keypad" id="favor-keypad"></div>
 
     <div class="actions">
       <button id="favor-cancel">取消</button>
@@ -1246,6 +1279,57 @@
   let favorActive = false;
   let favorSide = 'mine';   // mine：我从我的账户出；other：对方出
 
+  // 人情往来里的计算器：算出来的数直接写进当前选中的那个金额框
+  let favorTarget = null;
+
+  function favorKey(k) {
+    if (!favorTarget) {
+      favorTarget = document.querySelector('#favor-from-list .favor-amount') ||
+        document.querySelector('.favor-amount');
+    }
+    if (!favorTarget) return;
+
+    let v = favorTarget.value;
+
+    if (k === 'back') {
+      v = v.length > 1 ? v.slice(0, -1) : '';
+    } else if (k === '.') {
+      const last = v.split(/[+\-*/]/).pop();
+      if (!last.includes('.')) v += '.';
+    } else {
+      v += k;
+    }
+
+    favorTarget.value = v;
+    document.getElementById('favor-expr').textContent = v || '0';
+  }
+
+  function buildFavorKeypad() {
+    const pad = document.getElementById('favor-keypad');
+    if (!pad || pad.children.length) return;
+
+    for (const k of ['7', '8', '9', '4', '5', '6', '1', '2', '3', '.', '0', 'back']) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      if (k === 'back') { b.textContent = '⌫'; b.className = 'back'; }
+      else b.textContent = k;
+      b.addEventListener('click', () => favorKey(k));
+      pad.appendChild(b);
+    }
+
+    for (const b of document.querySelectorAll('[data-fk]')) {
+      b.addEventListener('click', () => favorKey(b.dataset.fk));
+    }
+
+    document.getElementById('favor-eq').addEventListener('click', () => {
+      if (!favorTarget) return;
+      const v = evalExpr(favorTarget.value);
+      if (v === null) { alert('这个算式看不懂'); return; }
+      favorTarget.value = String(Number(v.toFixed(2)));
+      document.getElementById('favor-expr').textContent = favorTarget.value;
+    });
+  }
+
   function openFavor() {
     const data = loadData();
     const all = data.accounts.filter(a => !a.archived);
@@ -1260,6 +1344,9 @@
     document.getElementById('favor-count').checked = true;
 
     renderFavorLists();
+    buildFavorKeypad();
+    favorTarget = document.querySelector('#favor-from-list .favor-amount');
+    document.getElementById('favor-expr').textContent = '0';
     document.getElementById('favor').showModal();
   }
 
@@ -1312,6 +1399,7 @@
         inp.dataset.accountId = sel.value;
 
         sel.addEventListener('change', () => { inp.dataset.accountId = sel.value; });
+        inp.addEventListener('focus', () => { favorTarget = inp; });
 
         const del = document.createElement('button');
         del.type = 'button';
@@ -1350,7 +1438,11 @@
     const data = loadData();
 
     const read = (boxId) => [...document.querySelectorAll('#' + boxId + ' .favor-amount')]
-      .map(inp => ({ accountId: inp.dataset.accountId, amount: toCents(inp.value) }))
+      .map(inp => {
+        const v = evalExpr(inp.value.trim() || '0');
+        const amount = v === null ? toCents(inp.value) : Math.round(v * 100);
+        return { accountId: inp.dataset.accountId, amount: amount };
+      })
       .filter(p => p.amount > 0);
 
     const from = read('favor-from-list');
