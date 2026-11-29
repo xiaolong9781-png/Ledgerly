@@ -1453,7 +1453,7 @@
     document.getElementById('favor-note').value = '';
     document.getElementById('favor-count').checked = true;
 
-    renderFavorLists();
+    if (!txn) renderFavorLists();
     buildFavorKeypad();
 
     // 改已有的一笔：把两边的账户和金额灌进去
