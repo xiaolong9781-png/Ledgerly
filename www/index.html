@@ -605,11 +605,18 @@
   <!-- 转账 -->
   <dialog id="transfer">
     <h2>转账</h2>
+    <p class="txn-cat-line" id="tf-favor" hidden>分类：<span id="tf-cat"></span></p>
     <label>从
       <select id="tf-from"></select>
     </label>
     <label>到
       <select id="tf-to"></select>
+    </label>
+    <label id="tf-count-wrap" hidden>
+      <span style="display:flex;align-items:center;gap:8px;">
+        <input id="tf-count" type="checkbox" checked style="width:auto;margin:0;">
+        计入我的流水（关掉就只留记录，谁的钱都不动）
+      </span>
     </label>
     <label>金额（元）
       <input id="tf-amount" type="text" inputmode="decimal" placeholder="0.00" autocomplete="off">
@@ -1086,6 +1093,8 @@
           balance += (t.direction === 'in' ? 1 : -1) * p.amount;
         }
       } else if (t.type === 'transfer') {
+        // 人情往来且开关关掉：两边余额都不动
+        if (t.favor && t.counted === false) continue;
         // 转账：转出方扣，转入方加
         if (t.accountId === account.id) balance -= t.amount;
         if (t.toAccountId === account.id) balance += t.amount;
@@ -1141,6 +1150,7 @@
     listEl.appendChild(catBox);
 
     listEl.appendChild(recordButton());
+    listEl.appendChild(favorButton());
 
     const ledgerBox = document.createElement('div');
     renderLedger(ledgerBox);
@@ -1157,6 +1167,56 @@
       openSheet();
     });
     return btn;
+  }
+
+  /** 「人情往来」：本质是一笔账户互转，加一个「计不计入流水」的开关 */
+  function favorButton() {
+    const btn = document.createElement('button');
+    btn.className = 'record-btn record-btn-alt';
+    btn.textContent = '🤝 人情往来';
+    btn.addEventListener('click', () => {
+      if (!selectedCategoryId) { alert('先在上面点一个分类，再记人情往来'); return; }
+      openFavor();
+    });
+    return btn;
+  }
+
+  // 人情往来弹窗用的状态
+  let favorActive = false;
+
+  function openFavor() {
+    const data = loadData();
+    const all = data.accounts.filter(a => !a.archived);
+    if (all.length === 0) { alert('还没有账户，先去「账户」里加一个'); return; }
+
+    favorActive = true;
+
+    const fromSel = document.getElementById('tf-from');
+    const toSel = document.getElementById('tf-to');
+    fromSel.innerHTML = '';
+    toSel.innerHTML = '';
+
+    for (const a of all) {
+      const tag = a.kind === 'other' ? '（他人）' : '';
+      fromSel.appendChild(new Option(a.name + tag, a.id));
+      toSel.appendChild(new Option(a.name + tag, a.id));
+    }
+
+    // 默认：我的第一个账户 → 第二个账户
+    const mine = all.filter(a => a.kind !== 'other');
+    fromSel.value = (mine[0] || all[0]).id;
+    toSel.value = (all.find(a => a.id !== fromSel.value) || all[0]).id;
+
+    document.getElementById('transfer').querySelector('h2').textContent = '人情往来';
+    document.getElementById('tf-favor').hidden = false;
+    document.getElementById('tf-cat').textContent = categoryPath(data, selectedCategoryId);
+    document.getElementById('tf-count').checked = true;
+    document.getElementById('tf-count-wrap').hidden = false;
+
+    document.getElementById('tf-amount').value = '';
+    document.getElementById('tf-date').value = todayStr();
+    document.getElementById('tf-note').value = '';
+    document.getElementById('transfer').showModal();
   }
 
   // ---------- 流水页 ----------
@@ -1355,9 +1415,16 @@
           // 转账：显示「从 → 到」，金额不带正负号，也不算进收支
           const from = data.accounts.find(a => a.id === t.accountId);
           const to = data.accounts.find(a => a.id === t.toAccountId);
-          cat.textContent = '转账';
-          acc.textContent = (from ? from.name : '已删除') + ' → ' + (to ? to.name : '已删除') +
-            (t.note ? ' · ' + t.note : '');
+          const arrow = (from ? from.name : '已删除') + ' → ' + (to ? to.name : '已删除');
+
+          if (t.favor) {
+            cat.textContent = categoryPath(data, t.categoryId) || '人情往来';
+            acc.textContent = [t.note, arrow, t.counted === false ? '不计入流水' : ''].filter(Boolean).join(' · ');
+          } else {
+            cat.textContent = '转账';
+            acc.textContent = arrow + (t.note ? ' · ' + t.note : '');
+          }
+
           amt.className = 'amt transfer';
           amt.textContent = formatMoney(t.amount);
         } else if (t.type === 'adjust') {
@@ -3097,6 +3164,12 @@
    */
   function openTransfer(fromId) {
     const data = loadData();
+
+    // 从「人情往来」那边进来过，先还原成普通转账
+    favorActive = false;
+    document.getElementById('transfer').querySelector('h2').textContent = '转账';
+    document.getElementById('tf-favor').hidden = true;
+    document.getElementById('tf-count-wrap').hidden = true;
     const mine = data.accounts.filter(a => a.kind !== 'other');
 
     if (mine.length < 2) { alert('至少要两个自己的账户才能互转，先去「账户」里再加一个'); return; }
@@ -3143,11 +3216,16 @@
       amount: amount,
       accountId: fromId,
       toAccountId: toId,
+      // 人情往来：记下分类、开关；开关关掉时两边余额都不动
+      favor: favorActive || undefined,
+      counted: favorActive ? document.getElementById('tf-count').checked : undefined,
+      categoryId: favorActive ? selectedCategoryId : undefined,
       date: document.getElementById('tf-date').value || todayStr(),
       note: document.getElementById('tf-note').value.trim(),
       createdAt: Date.now()
     });
 
+    favorActive = false;
     saveData(data);
     document.getElementById('transfer').close();
     render();
