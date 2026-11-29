@@ -992,6 +992,7 @@
   }
 
   function saveData(data) {
+    normalize(data);  // 顺手把老形态搬成新形态，保证存下来的永远是同一种
     memoryData = JSON.parse(JSON.stringify(data));
 
     // 网页 + 开发服务器：直接写电脑上的文件
@@ -1168,23 +1169,14 @@
           balance += (t.direction === 'in' ? 1 : -1) * p.amount;
         }
       } else if (t.type === 'transfer') {
-        // 人情往来且开关关掉：两边余额都不动
-        if (t.favor && t.counted === false) continue;
-
-        // 人情往来是按行的（两边可能各有多人）
-        if (Array.isArray(t.fromList)) {
-          for (const p of t.fromList) if (p.accountId === account.id) balance -= p.amount;
-          for (const p of t.toList) if (p.accountId === account.id) balance += p.amount;
-          continue;
-        }
-
         // 普通转账：转出方扣，转入方加
         if (t.accountId === account.id) balance -= t.amount;
         if (t.toAccountId === account.id) balance += t.amount;
-      } else if (t.type === 'item') {
-        // 人情往来：收到钱加、送出钱减；收到东西不动账户
-        if (t.flow === 'in' && t.accountId === account.id) balance += t.amount;
-        if (t.flow === 'out' && t.accountId === account.id) balance -= t.amount;
+      } else if (t.type === 'favor') {
+        // 人情往来：开关关掉就两边都不动；开着才按行加减（两边可能各有多人）
+        if (t.counted === false) continue;
+        for (const p of (t.fromList || [])) if (p.accountId === account.id) balance -= p.amount;
+        for (const p of (t.toList || [])) if (p.accountId === account.id) balance += p.amount;
       } else if (t.type === 'adjust') {
         // 校准调整
         if (t.accountId === account.id) balance += t.amount;
@@ -1192,6 +1184,121 @@
     }
 
     return balance;
+  }
+
+  /** 所有「我的账户」的 id 集合，判断一笔账动没动我的钱时用 */
+  function myIds(data) {
+    return new Set(myAccounts(data).map(a => a.id));
+  }
+
+  /** 「收到东西」——别人给你的实物，估值记一笔，谁的钱都不动 */
+  function isGift(t) {
+    return !!t && t.type === 'favor' && t.dir === 'gift';
+  }
+
+  /**
+   * 这笔流水让我这边净进出多少分（正数 = 钱进我口袋，负数 = 钱出去）。
+   * 只看「我的账户」，他人账户的变动不算我的。
+   * 转账、校准、收到东西都是 0：它们要么只是左右手换，要么根本不碰钱。
+   */
+  function myDelta(t, mineSet) {
+    if (t.type === 'normal') {
+      let d = 0;
+      for (const p of (t.payments || [])) {
+        if (mineSet.has(p.accountId)) d += (t.direction === 'in' ? 1 : -1) * p.amount;
+      }
+      return d;
+    }
+
+    if (t.type === 'favor') {
+      if (t.counted === false) return 0;  // 开关关掉：只留记录，钱不动
+      let d = 0;
+      for (const p of (t.fromList || [])) if (mineSet.has(p.accountId)) d -= p.amount;
+      for (const p of (t.toList || [])) if (mineSet.has(p.accountId)) d += p.amount;
+      return d;
+    }
+
+    return 0;
+  }
+
+  /**
+   * 这笔流水在「我的收支」里算多少：out = 算进支出的分，in = 算进收入的分。
+   *
+   * 规则只有一句：**有分类，而且真的动了我的账户，才算；动多少算多少，方向决定进哪一栏。**
+   * 转账、校准没有分类；收到东西、关掉开关的人情往来没动钱 —— 三种都自动是 0。
+   * 流水月合计、日合计、统计页分组都只调这一个函数，口径不会再走散。
+   */
+  function txnEffect(t, mineSet) {
+    if (!t.categoryId) return { out: 0, in: 0 };
+    const delta = myDelta(t, mineSet);
+    if (!delta) return { out: 0, in: 0 };
+    return delta < 0 ? { out: -delta, in: 0 } : { out: 0, in: delta };
+  }
+
+  /**
+   * 把老形态的流水搬成现在唯一的一种，跑多少次结果都一样（幂等）。
+   *
+   * 现在的流水只有五种：
+   *   normal  普通记账（支出 / 收入）
+   *   transfer 转账（自己的账户之间）
+   *   adjust  校准
+   *   favor   人情往来（dir = out 我出钱 / in 别人给我钱 / gift 收到东西）
+   *
+   * 老数据里有两种人情往来形态，这里都搬成 favor：
+   *   1. 1.6~1.8 的 type='item'：flow = out / in / item
+   *   2. 1.9 早期的 type='transfer' + favor:true
+   */
+  function normalize(data) {
+    if (!Array.isArray(data.txns)) return data;
+    const mineSet = myIds(data);
+    const one = (id, amount) => (id ? [{ accountId: id, amount: amount }] : []);
+
+    for (const t of data.txns) {
+      if (!t || !t.type) continue;
+
+      if (t.type === 'item') {
+        const amount = Number(t.amount) || 0;
+        const acc = t.accountId || null;
+        const other = t.otherId || null;
+
+        t.type = 'favor';
+        t.counted = true;
+        if (t.flow === 'out') {
+          t.dir = 'out';
+          t.fromList = one(acc, amount);
+          t.toList = one(other, amount);
+        } else if (t.flow === 'in') {
+          t.dir = 'in';
+          t.fromList = one(other, amount);
+          t.toList = one(acc, amount);
+        } else {
+          // 收到东西：不动钱，只有估值
+          t.dir = 'gift';
+          t.counted = false;
+          t.fromList = [];
+          t.toList = [];
+        }
+        delete t.flow;
+        delete t.accountId;
+        continue;
+      }
+
+      if (t.type === 'transfer' && t.favor) {
+        const fromList = Array.isArray(t.fromList) ? t.fromList : [];
+        const toList = Array.isArray(t.toList) ? t.toList : [];
+        const paidByMe = fromList.some(p => mineSet.has(p.accountId));
+        const paidToMe = toList.some(p => mineSet.has(p.accountId));
+
+        t.type = 'favor';
+        t.dir = paidByMe ? 'out' : (paidToMe ? 'in' : 'out');
+        t.counted = t.counted !== false;
+        t.fromList = fromList;
+        t.toList = toList;
+        delete t.favor;
+      }
+    }
+
+    return data;
   }
 
   // ---------- 通用界面状态 ----------
@@ -1620,10 +1727,13 @@
       return;
     }
 
+    // 方向由分类所在的页面决定：收入页 = 别人给我钱，其余 = 我出钱
+    const root = rootOf(data, selectedCategoryId);
+
     data.txns.push({
       id: uid(),
-      type: 'transfer',
-      favor: true,
+      type: 'favor',
+      dir: root && root.direction === 'in' ? 'in' : 'out',
       counted: document.getElementById('favor-count').checked,
       categoryId: selectedCategoryId,
       amount: total,
@@ -1750,7 +1860,7 @@
     let list = data.txns.filter(t => (t.date || '').startsWith(ledgerMonth));
 
     if (filterAccountId) list = list.filter(t => txnUsesAccount(t, filterAccountId));
-    if (filterCategoryId) list = list.filter(t => t.type === 'normal' && isUnder(data, t.categoryId, filterCategoryId));
+    if (filterCategoryId) list = list.filter(t => (t.type === 'normal' || t.type === 'favor') && isUnder(data, t.categoryId, filterCategoryId));
     if (filterNote) list = list.filter(t => (t.note || '').includes(filterNote));
 
     list.sort((a, b) => {
@@ -1759,13 +1869,14 @@
       return kb.localeCompare(ka);
     });
 
-    // 月合计
+    // 月合计：口径统一交给 txnEffect（转账、校准、收到东西在那里自己就是 0）
+    const mineSet = myIds(data);
     let outSum = 0;
     let inSum = 0;
     for (const t of list) {
-      if (t.type !== 'normal') continue; // 转账、校准不计入收支合计
-      if (t.direction === 'in') inSum += t.amount;
-      else outSum += t.amount;
+      const e = txnEffect(t, mineSet);
+      outSum += e.out;
+      inSum += e.in;
     }
 
     const sum = document.createElement('div');
@@ -1804,9 +1915,9 @@
       let dayOut = 0;
       let dayIn = 0;
       for (const t of items) {
-        if (t.type !== 'normal') continue;
-        if (t.direction === 'in') dayIn += t.amount;
-        else dayOut += t.amount;
+        const e = txnEffect(t, mineSet);
+        dayOut += e.out;
+        dayIn += e.in;
       }
 
       const right = document.createElement('span');
@@ -1838,25 +1949,37 @@
           const to = data.accounts.find(a => a.id === t.toAccountId);
           const arrow = (from ? from.name : '已删除') + ' → ' + (to ? to.name : '已删除');
 
-          if (t.favor) {
+          cat.textContent = '转账';
+          acc.textContent = arrow + (t.note ? ' · ' + t.note : '');
+
+          amt.className = 'amt transfer';
+          amt.textContent = formatMoney(t.amount);
+        } else if (t.type === 'favor') {
+          // 人情往来：收到东西（不动钱）一种排版，钱的往来按「一边 → 另一边」显示
+          if (isGift(t)) {
+            const giver = data.accounts.find(a => a.id === t.otherId);
+            const giverName = giver ? giver.name : (t.giver || '');
+
+            cat.textContent = categoryPath(data, t.categoryId);
+            acc.textContent = [giverName ? giverName + ' 送的' : '', t.note].filter(Boolean).join(' · ') || '人情往来';
+            amt.className = 'amt item';
+            amt.textContent = formatMoney(t.amount);
+          } else {
             const names = (list) => (list || []).map(p => {
               const a = data.accounts.find(x => x.id === p.accountId);
               return (a ? a.name : '已删除') + ' ' + (p.amount / 100);
             }).join(' + ');
 
-            const fromTxt = Array.isArray(t.fromList) ? names(t.fromList) : arrow;
-            const toTxt = Array.isArray(t.toList) ? names(t.toList) : '';
+            const fromTxt = names(t.fromList);
+            const toTxt = names(t.toList);
 
             cat.textContent = categoryPath(data, t.categoryId) || '人情往来';
             acc.textContent = [t.note, fromTxt + (toTxt ? ' → ' + toTxt : ''),
               t.counted === false ? '不计入流水' : ''].filter(Boolean).join(' · ');
-          } else {
-            cat.textContent = '转账';
-            acc.textContent = arrow + (t.note ? ' · ' + t.note : '');
-          }
 
-          amt.className = 'amt transfer';
-          amt.textContent = formatMoney(t.amount);
+            amt.className = 'amt transfer';
+            amt.textContent = formatMoney(t.amount);
+          }
         } else if (t.type === 'adjust') {
           // 校准：直接显示调整了多少
           const a = data.accounts.find(x => x.id === t.accountId);
@@ -1864,18 +1987,6 @@
           acc.textContent = a ? a.name : '已删除';
           amt.className = 'amt transfer';
           amt.textContent = (t.amount >= 0 ? '+' : '-') + formatMoney(Math.abs(t.amount));
-        } else if (t.type === 'item') {
-          // 人情往来：收到东西（不动钱）/ 收到钱 / 送出钱
-          const giver = data.accounts.find(a => a.id === t.otherId);
-          const giverName = giver ? giver.name : (t.giver || '');
-          const who = giverName
-            ? (t.flow === 'out' ? '给 ' + giverName : giverName + ' 送的')
-            : '';
-
-          cat.textContent = categoryPath(data, t.categoryId);
-          acc.textContent = [who, t.note].filter(Boolean).join(' · ') || '人情往来';
-          amt.className = 'amt item';
-          amt.textContent = (t.flow === 'out' ? '-' : t.flow === 'in' ? '+' : '') + formatMoney(t.amount);
         } else {
           // 普通记账：支出 / 收入
           cat.textContent = categoryPath(data, t.categoryId);
@@ -2289,6 +2400,11 @@
     if (t.type === 'normal') return (t.payments || []).some(p => p.accountId === accountId);
     if (t.type === 'transfer') return t.accountId === accountId || t.toAccountId === accountId;
     if (t.type === 'adjust') return t.accountId === accountId;
+    if (t.type === 'favor') {
+      return t.otherId === accountId
+        || (t.fromList || []).some(p => p.accountId === accountId)
+        || (t.toList || []).some(p => p.accountId === accountId);
+    }
     return false;
   }
 
@@ -2458,17 +2574,21 @@
     const data = loadData();
     const month = ledgerMonth || currentMonthStr();
 
-    const list = data.txns.filter(t => t.type === 'normal' && (t.date || '').startsWith(month));
+    const list = data.txns.filter(t => (t.date || '').startsWith(month));
+    const mineSet = myIds(data);
 
-    // 支出、收入各自按二级大类汇总
+    // 支出、收入各自按二级大类汇总（口径跟流水月合计是同一个函数）
     const groups = { out: new Map(), in: new Map() };
 
     for (const t of list) {
-      const bucket = groups[t.direction === 'in' ? 'in' : 'out'];
+      const e = txnEffect(t, mineSet);
+      if (!e.out && !e.in) continue;
+
+      const bucket = groups[e.in ? 'in' : 'out'];
       const second = secondLevelOf(data, t.categoryId);
       const key = second ? second.id : 'unknown';
       const prev = bucket.get(key) || { name: second ? second.name : '未分类', amount: 0 };
-      prev.amount += t.amount;
+      prev.amount += e.in || e.out;
       bucket.set(key, prev);
     }
 
@@ -2495,18 +2615,18 @@
 
   /**
    * 人情往来单独一块。
-   * 三种：送出去的钱（动我的资金）、收到的钱（也动我的资金）、收到的东西（不动资金）。
-   * 这一块不算进支出/收入的合计，单独看。
+   * 三种：送出去的钱、收到的钱、收到的东西（只有估值，不动钱）。
+   * 这一块按「跟谁」看，不算进支出/收入的合计。
    */
   function renderItemBlock(data, month) {
-    const list = data.txns.filter(t => t.type === 'item' && (t.date || '').startsWith(month));
+    const list = data.txns.filter(t => t.type === 'favor' && (t.date || '').startsWith(month));
     if (list.length === 0) return;
 
     let out = 0, got = 0, goods = 0;
     for (const t of list) {
-      if (t.flow === 'out') out += t.amount;
-      else if (t.flow === 'in') got += t.amount;
-      else goods += t.amount;
+      if (t.dir === 'gift') goods += t.amount;
+      else if (t.dir === 'in') got += t.amount;
+      else out += t.amount;
     }
 
     const block = document.createElement('div');
@@ -2676,7 +2796,7 @@
    */
   function monthRange(data) {
     const months = data.txns
-      .filter(t => (t.type === 'normal' || t.type === 'item') && t.date)
+      .filter(t => t.date)
       .map(t => t.date.slice(0, 7))
       .filter(Boolean);
 
@@ -3251,10 +3371,10 @@
   function updateEditGiverBtn(data) {
     const btn = document.getElementById('txn-giver');
     const t = data.txns.find(x => x.id === editingTxnId);
-    const isItem = !!(t && t.type === 'item');
+    const gift = isGift(t);
 
-    btn.hidden = !isItem;
-    if (!isItem) return;
+    btn.hidden = !gift;
+    if (!gift) return;
 
     const g = data.accounts.find(a => a.id === editGiverId);
     btn.textContent = g ? '谁送的：' + g.name : '谁送的：未指定';
@@ -3586,6 +3706,35 @@
     });
 
     for (const t of sorted) {
+      if (t.type === 'favor') {
+        const countedNote = t.counted === false ? '不计入流水' : '';
+
+        if (isGift(t)) {
+          // 收到东西：只有估值，导成「收入样一行 + 账户留空」，谁送的并进备注
+          const c = splitCategoryPath(data, t.categoryId);
+          const giver = data.accounts.find(a => a.id === t.otherId);
+          const giverName = giver ? giver.name : (t.giver || '');
+          const giftNote = [giverName ? giverName + ' 送的' : '', t.note].filter(Boolean).join(' · ');
+          rows.push([t.date || '', '收入', money(t.amount), c.first, c.more, '', '', '', giftNote]);
+          continue;
+        }
+
+        // 钱的往来：谁出就一行，转出、转入两列都填上，不再丢列
+        const toNames = (t.toList || []).map(p => accountName(p.accountId)).filter(Boolean).join(' + ');
+        const froms = (t.fromList || []);
+        const note = [t.note, countedNote].filter(Boolean).join(' · ');
+
+        if (froms.length === 0) {
+          rows.push([t.date || '', '转账', money(t.amount), '', '', '', '', toNames, note]);
+        } else {
+          for (const p of froms) {
+            rows.push([t.date || '', '转账', money(p.amount), '', '',
+              '', accountName(p.accountId), toNames, note]);
+          }
+        }
+        continue;
+      }
+
       if (t.type === 'transfer') {
         rows.push([t.date || '', '转账', money(t.amount), '', '',
           '', accountName(t.accountId), accountName(t.toAccountId), t.note || '']);
@@ -3596,18 +3745,6 @@
         // 校准 → 一条普通流水，类别叫「校准」，正收入负支出
         rows.push([t.date || '', t.amount >= 0 ? '收入' : '支出', money(Math.abs(t.amount)),
           '校准', '', accountName(t.accountId), '', '', t.note || '']);
-        continue;
-      }
-
-      if (t.type === 'item') {
-        // 物品 → 收入样的一条流水，账户留空，对方自己标「不计入收支」
-        // 谁送的并进备注，因为表里没有这一列
-        const c = splitCategoryPath(data, t.categoryId);
-        const giver = data.accounts.find(a => a.id === t.otherId);
-        const giverName = giver ? giver.name : (t.giver || '');
-        const itemNote = [giverName ? giverName + '送的' : '', t.note].filter(Boolean).join(' · ');
-        rows.push([t.date || '', '收入', money(t.amount), c.first, c.more,
-          '', '', '', itemNote]);
         continue;
       }
 
@@ -3790,9 +3927,15 @@
         copy.toAccountId = accIdMap.get(copy.toAccountId) || copy.toAccountId;
       } else if (copy.type === 'adjust') {
         copy.accountId = accIdMap.get(copy.accountId) || copy.accountId;
-      } else if (copy.type === 'item') {
+      } else if (copy.type === 'favor') {
         copy.categoryId = catIdMap.get(copy.categoryId) || copy.categoryId;
         if (copy.otherId) copy.otherId = accIdMap.get(copy.otherId) || copy.otherId;
+        const remap = (list) => (list || []).map(p => ({
+          accountId: accIdMap.get(p.accountId) || p.accountId,
+          amount: p.amount
+        }));
+        copy.fromList = remap(copy.fromList);
+        copy.toList = remap(copy.toList);
       }
 
       current.txns.push(copy);
@@ -4026,13 +4169,17 @@
         continue;
       }
 
-      // 物品：只有估值，不挂账户
+      // 物品 / 收到东西：只有估值，不挂账户，谁的钱都不动
       if (kind === '物品') {
         txns.push({
           id: 'imp-' + (txns.length + 1),
-          type: 'item',
+          type: 'favor',
+          dir: 'gift',
+          counted: false,
           amount: cents,
           categoryId: ensureCategory('item', catFirst, catRest),
+          fromList: [],
+          toList: [],
           date: date,
           note: note,
           createdAt: txns.length + 1
@@ -4155,8 +4302,8 @@
     editingTxnId = t.id;
     const data = loadData();
 
-    // 人情往来：直接复用「人情往来」那个面板来改
-    if (t.type === 'transfer' && t.favor) {
+    // 人情往来（钱的）：直接复用「人情往来」那个面板来改；收到东西走通用编辑器
+    if (t.type === 'favor' && !isGift(t)) {
       openFavor(t);
       return;
     }
@@ -4171,8 +4318,8 @@
     } else if (t.type === 'adjust') {
       const a = data.accounts.find(x => x.id === t.accountId);
       line.textContent = '校准：' + (a ? a.name : '已删除');
-    } else if (t.type === 'item') {
-      line.textContent = '物品：' + categoryPath(data, t.categoryId);
+    } else if (isGift(t)) {
+      line.textContent = '人情往来：' + categoryPath(data, t.categoryId);
     } else {
       line.textContent = categoryPath(data, t.categoryId);
       editPayments = (t.payments || []).map(p => ({ accountId: p.accountId, amount: p.amount }));
@@ -4184,13 +4331,13 @@
     document.getElementById('txn-sum').hidden = !editIsNormal;
     document.getElementById('txn-amount-wrap').hidden = editIsNormal;
 
-    // 只有物品有「谁送的」
-    const isItem = t.type === 'item';
-    editGiverId = isItem ? (t.otherId || null) : null;
+    // 只有「收到东西」有「谁送的」
+    const gift = isGift(t);
+    editGiverId = gift ? (t.otherId || null) : null;
     updateEditGiverBtn(data);
 
-    // 人情往来：这里也能开关「计入我的流水」
-    const isFavor = t.type === 'transfer' && !!t.favor;
+    // 钱的人情往来：这里也能开关「计入我的流水」
+    const isFavor = t.type === 'favor' && !gift;
     document.getElementById('txn-count-wrap').hidden = !isFavor;
     document.getElementById('txn-count').checked = t.counted !== false;
 
@@ -4293,13 +4440,13 @@
       const cents = toCents(document.getElementById('txn-amount').value);
       if (cents <= 0) { alert('金额要大于 0'); return; }
       t.amount = cents;
-      if (t.type === 'item') t.otherId = editGiverId;
+      if (isGift(t)) t.otherId = editGiverId;
     }
 
     t.date = document.getElementById('txn-date').value || todayStr();
     t.note = document.getElementById('txn-note').value.trim();
 
-    if (t.type === 'transfer' && t.favor) {
+    if (t.type === 'favor' && !isGift(t)) {
       t.counted = document.getElementById('txn-count').checked;
     }
 
@@ -4528,6 +4675,7 @@
     if (!Array.isArray(memoryData.txns)) memoryData.txns = [];
 
     migrate(memoryData);
+    normalize(memoryData);  // 老形态的流水一次性搬成现在这一种
 
     // 落一次盘：把迁移结果写回去
     if (apiMode) persistToApi(memoryData);
