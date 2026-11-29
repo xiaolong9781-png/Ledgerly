@@ -857,7 +857,16 @@
       });
     }
 
-    // 3. 支出树第一次遇到且没有子分类时，补上预置的七个大类
+    // 3. 老数据里可能还留着「转账」那棵分类树。它现在没用了：界面不显示，
+    //    也没有代码依赖它（转账是 type='transfer' 的流水，跟分类无关）。
+    //    没有子分类就顺手删掉，别让文件里一直躺着一条死数据。
+    for (const tree of data.categories.filter(c => c.parentId === null && c.direction === 'transfer')) {
+      const hasChildren = data.categories.some(c => c.parentId === tree.id);
+      if (hasChildren) continue;
+      data.categories = data.categories.filter(c => c.id !== tree.id);
+    }
+
+    // 4. 支出树第一次遇到且没有子分类时，补上预置的七个大类
     //    seededExpense 标记保证「用户删光了也不会又被补回来」
     const expenseTree = data.categories.find(c => c.parentId === null && c.direction === 'out');
     if (expenseTree && !data.seededExpense) {
@@ -1381,8 +1390,8 @@
       right.className = 'balance';
 
       if (acc.kind === 'other') {
-        // 他人的账户不进我的资金，不给余额
-        left.querySelector('.hint').textContent = '只用来记物品，不进我的资金';
+        // 他人的账户不进我的资金，不给余额，也不重复写说明（顶部说一次就够）
+        left.querySelector('.hint').hidden = true;
         right.textContent = '';
       } else {
         left.querySelector('.hint').textContent = '初始 ' + formatMoney(acc.initialBalance);
@@ -1429,6 +1438,11 @@
       title.className = 'section-title';
       title.textContent = '他人账户';
       listEl.appendChild(title);
+
+      const otherHint = document.createElement('div');
+      otherHint.className = 'tree-hint';
+      otherHint.textContent = '只用来记「谁送的」，不进我的资金，也没有余额。';
+      listEl.appendChild(otherHint);
 
       for (const acc of sorted(others)) listEl.appendChild(accountRow(acc));
     }
@@ -3482,8 +3496,7 @@
     const categories = [
       { id: 'tree-expense', parentId: null, name: '支出', order: 0, direction: 'out' },
       { id: 'tree-income', parentId: null, name: '收入', order: 1, direction: 'in' },
-      { id: 'tree-transfer', parentId: null, name: '转账', order: 2, direction: 'transfer' },
-      { id: 'tree-item', parentId: null, name: '物品', order: 3, direction: 'item' }
+      { id: 'tree-item', parentId: null, name: '物品', order: 2, direction: 'item' }
     ];
     const catMap = new Map();
     const txns = [];
@@ -3708,7 +3721,7 @@
       categories: [
         { id: 'tree-expense', parentId: null, name: '支出', order: 0, direction: 'out' },
         { id: 'tree-income', parentId: null, name: '收入', order: 1, direction: 'in' },
-        { id: 'tree-transfer', parentId: null, name: '转账', order: 2, direction: 'transfer' }
+        { id: 'tree-item', parentId: null, name: '物品', order: 2, direction: 'item' }
       ],
       txns: txns
     };
