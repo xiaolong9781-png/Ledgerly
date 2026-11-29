@@ -195,6 +195,17 @@
     .dir-choice.kind-choice { grid-template-columns: repeat(2, 1fr); }
     /* 人情往来：收到东西 / 收到钱 / 送出钱，一行三个 */
     #entry-flow { grid-template-columns: repeat(3, 1fr); margin-bottom: 10px; }
+    /* 人情往来：两边每行「账户 + 金额」 */
+    .favor-head { font-size: 13px; color: var(--sub); margin: 12px 2px 6px; }
+    .favor-list { display: flex; flex-direction: column; gap: 6px; }
+    .favor-row { display: flex; align-items: center; gap: 8px; }
+    .favor-name { flex: 1; font-size: 15px; }
+    .favor-amount {
+      width: 110px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 9px;
+      font-size: 15px; text-align: right; background: #fafafa; color: var(--text); outline: none;
+    }
+    .favor-amount:focus { border-color: var(--accent); }
+
     .danger {
       width: 100%; margin-top: 12px; padding: 12px; border: none; border-radius: 10px;
       background: transparent; color: var(--danger); font-size: 15px; cursor: pointer;
@@ -603,6 +614,40 @@
   </dialog>
 
   <!-- 转账 -->
+  <!-- 人情往来：两边各选账户、各填金额，再一个计入流水的开关 -->
+  <dialog id="favor">
+    <h2>人情往来</h2>
+    <p class="txn-cat-line" id="favor-cat"></p>
+
+    <div class="dir-choice kind-choice" id="favor-side">
+      <button type="button" data-side="mine" class="on">从我的账户出</button>
+      <button type="button" data-side="other">从他人账户出</button>
+    </div>
+
+    <div class="favor-head" id="favor-from-title">从</div>
+    <div class="favor-list" id="favor-from-list"></div>
+
+    <div class="favor-head" id="favor-to-title">到</div>
+    <div class="favor-list" id="favor-to-list"></div>
+
+    <label style="display:flex;align-items:center;gap:8px;margin-top:10px;">
+      <input id="favor-count" type="checkbox" checked style="width:auto;margin:0;">
+      计入我的流水（关掉就只留记录，谁的钱都不动）
+    </label>
+
+    <label>日期
+      <input id="favor-date" type="date">
+    </label>
+    <label>备注
+      <input id="favor-note" type="text" placeholder="可选" autocomplete="off">
+    </label>
+
+    <div class="actions">
+      <button id="favor-cancel">取消</button>
+      <button id="favor-save" class="primary">保存</button>
+    </div>
+  </dialog>
+
   <dialog id="transfer">
     <h2>转账</h2>
     <p class="txn-cat-line" id="tf-favor" hidden>分类：<span id="tf-cat"></span></p>
@@ -1095,7 +1140,15 @@
       } else if (t.type === 'transfer') {
         // 人情往来且开关关掉：两边余额都不动
         if (t.favor && t.counted === false) continue;
-        // 转账：转出方扣，转入方加
+
+        // 人情往来是按行的（两边可能各有多人）
+        if (Array.isArray(t.fromList)) {
+          for (const p of t.fromList) if (p.accountId === account.id) balance -= p.amount;
+          for (const p of t.toList) if (p.accountId === account.id) balance += p.amount;
+          continue;
+        }
+
+        // 普通转账：转出方扣，转入方加
         if (t.accountId === account.id) balance -= t.amount;
         if (t.toAccountId === account.id) balance += t.amount;
       } else if (t.type === 'item') {
@@ -1183,6 +1236,7 @@
 
   // 人情往来弹窗用的状态
   let favorActive = false;
+  let favorSide = 'mine';   // mine：我从我的账户出；other：对方出
 
   function openFavor() {
     const data = loadData();
@@ -1190,34 +1244,112 @@
     if (all.length === 0) { alert('还没有账户，先去「账户」里加一个'); return; }
 
     favorActive = true;
+    favorSide = 'mine';
 
-    const fromSel = document.getElementById('tf-from');
-    const toSel = document.getElementById('tf-to');
-    fromSel.innerHTML = '';
-    toSel.innerHTML = '';
+    document.getElementById('favor-cat').textContent = categoryPath(data, selectedCategoryId);
+    document.getElementById('favor-date').value = todayStr();
+    document.getElementById('favor-note').value = '';
+    document.getElementById('favor-count').checked = true;
 
-    for (const a of all) {
-      const tag = a.kind === 'other' ? '（他人）' : '';
-      fromSel.appendChild(new Option(a.name + tag, a.id));
-      toSel.appendChild(new Option(a.name + tag, a.id));
+    renderFavorLists();
+    document.getElementById('favor').showModal();
+  }
+
+  /** 画出两边：谁出钱那边按金额填，另一边也填金额（多人时各填各的） */
+  function renderFavorLists() {
+    const data = loadData();
+    const mine = data.accounts.filter(a => a.kind !== 'other' && !a.archived);
+    const others = data.accounts.filter(a => a.kind === 'other' && !a.archived);
+
+    const fromMine = favorSide === 'mine';
+    const fromList = document.getElementById('favor-from-list');
+    const toList = document.getElementById('favor-to-list');
+
+    document.getElementById('favor-from-title').textContent = fromMine ? '从：我的账户（谁出钱）' : '从：他人账户（谁出钱）';
+    document.getElementById('favor-to-title').textContent = fromMine ? '到：他人账户（谁收）' : '到：我的账户（谁收）';
+
+    for (const b of document.querySelectorAll('[data-side]')) {
+      b.classList.toggle('on', b.dataset.side === favorSide);
     }
 
-    // 默认：我的第一个账户 → 第二个账户
-    const mine = all.filter(a => a.kind !== 'other');
-    fromSel.value = (mine[0] || all[0]).id;
-    toSel.value = (all.find(a => a.id !== fromSel.value) || all[0]).id;
+    const fill = (box, accounts, placeholder) => {
+      box.innerHTML = '';
+      if (accounts.length === 0) {
+        const tip = document.createElement('div');
+        tip.className = 'empty-tip';
+        tip.textContent = placeholder;
+        box.appendChild(tip);
+        return;
+      }
 
-    document.getElementById('transfer').querySelector('h2').textContent = '人情往来';
-    document.getElementById('tf-favor').hidden = false;
-    document.getElementById('tf-cat').textContent = categoryPath(data, selectedCategoryId);
-    document.getElementById('tf-count').checked = true;
-    document.getElementById('tf-count-wrap').hidden = false;
+      for (const acc of accounts) {
+        const row = document.createElement('div');
+        row.className = 'favor-row';
 
-    document.getElementById('tf-amount').value = '';
-    document.getElementById('tf-date').value = todayStr();
-    document.getElementById('tf-note').value = '';
-    document.getElementById('transfer').showModal();
+        const name = document.createElement('span');
+        name.className = 'favor-name';
+        name.textContent = acc.name;
+
+        const inp = document.createElement('input');
+        inp.type = 'text';
+        inp.inputMode = 'decimal';
+        inp.placeholder = '0.00';
+        inp.dataset.accountId = acc.id;
+        inp.className = 'favor-amount';
+
+        row.appendChild(name);
+        row.appendChild(inp);
+        box.appendChild(row);
+      }
+    };
+
+    fill(fromList, fromMine ? mine : others, fromMine ? '还没有我的账户' : '还没有他人账户，去「账户」里加一个');
+    fill(toList, fromMine ? others : mine, fromMine ? '还没有他人账户，去「账户」里加一个' : '还没有我的账户');
   }
+
+  for (const b of document.querySelectorAll('[data-side]')) {
+    b.addEventListener('click', () => { favorSide = b.dataset.side; renderFavorLists(); });
+  }
+
+  document.getElementById('favor-cancel').addEventListener('click', () => {
+    favorActive = false;
+    document.getElementById('favor').close();
+  });
+
+  document.getElementById('favor-save').addEventListener('click', () => {
+    const data = loadData();
+
+    const read = (boxId) => [...document.querySelectorAll('#' + boxId + ' .favor-amount')]
+      .map(inp => ({ accountId: inp.dataset.accountId, amount: toCents(inp.value) }))
+      .filter(p => p.amount > 0);
+
+    const from = read('favor-from-list');
+    const to = read('favor-to-list');
+
+    if (from.length === 0) { alert('「从」这边至少填一个金额'); return; }
+    if (to.length === 0) { alert('「到」这边至少填一个金额'); return; }
+
+    const total = from.reduce((s, p) => s + p.amount, 0);
+
+    data.txns.push({
+      id: uid(),
+      type: 'transfer',
+      favor: true,
+      counted: document.getElementById('favor-count').checked,
+      categoryId: selectedCategoryId,
+      amount: total,
+      fromList: from,
+      toList: to,
+      date: document.getElementById('favor-date').value || todayStr(),
+      note: document.getElementById('favor-note').value.trim(),
+      createdAt: Date.now()
+    });
+
+    favorActive = false;
+    saveData(data);
+    document.getElementById('favor').close();
+    render();
+  });
 
   // ---------- 流水页 ----------
 
@@ -1418,8 +1550,17 @@
           const arrow = (from ? from.name : '已删除') + ' → ' + (to ? to.name : '已删除');
 
           if (t.favor) {
+            const names = (list) => (list || []).map(p => {
+              const a = data.accounts.find(x => x.id === p.accountId);
+              return (a ? a.name : '已删除') + ' ' + (p.amount / 100);
+            }).join(' + ');
+
+            const fromTxt = Array.isArray(t.fromList) ? names(t.fromList) : arrow;
+            const toTxt = Array.isArray(t.toList) ? names(t.toList) : '';
+
             cat.textContent = categoryPath(data, t.categoryId) || '人情往来';
-            acc.textContent = [t.note, arrow, t.counted === false ? '不计入流水' : ''].filter(Boolean).join(' · ');
+            acc.textContent = [t.note, fromTxt + (toTxt ? ' → ' + toTxt : ''),
+              t.counted === false ? '不计入流水' : ''].filter(Boolean).join(' · ');
           } else {
             cat.textContent = '转账';
             acc.textContent = arrow + (t.note ? ' · ' + t.note : '');
