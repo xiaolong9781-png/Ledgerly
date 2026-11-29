@@ -1508,6 +1508,11 @@
         add.addEventListener('click', () => addRow());
         if (list && list.length) for (const p of list) addRow(p.accountId, p.amount);
         else addRow();
+
+        // 兜底：行数必须正好等于记录里的账户数，多出来的删掉
+        const want = (list && list.length) || 1;
+        const rows = [...box.querySelectorAll('.favor-row')];
+        for (let i = want; i < rows.length; i++) rows[i].remove();
       };
 
       const mineAcc = data.accounts.filter(a => a.kind !== 'other' && !a.archived);
