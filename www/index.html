@@ -1787,9 +1787,10 @@
     head.appendChild(label);
     listEl.appendChild(head);
 
+    // 顺序：钱在上面（支出、收入），调整性质的在下面（校准、物品）
     renderStatBlock('支出', groups.out, 'out');
-    renderAdjustBlock(data, month);
     renderStatBlock('收入', groups.in, 'in');
+    renderAdjustBlock(data, month);
     renderItemBlock(data, month);
   }
 
