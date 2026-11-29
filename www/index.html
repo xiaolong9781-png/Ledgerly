@@ -60,11 +60,12 @@
     }
     .record-btn-alt:active { background: #dcdce4; }
 
-    /* 账户页里的分组标题 */
+    /* 账户页里的分组标题：我的账户 / 他人账户 */
     .section-title {
       margin: 22px 2px 10px;
-      font-size: 13px; color: var(--sub); letter-spacing: .5px;
+      font-size: 16px; font-weight: 600; color: var(--text); letter-spacing: .5px;
     }
+    .section-title:first-child { margin-top: 4px; }
 
     /* 系统页的每一行 */
     .sys-row.danger-row { color: var(--danger); }
@@ -1405,6 +1406,11 @@
     }
 
     // 我的账户
+    const mineTitle = document.createElement('div');
+    mineTitle.className = 'section-title';
+    mineTitle.textContent = '我的账户';
+    listEl.appendChild(mineTitle);
+
     if (mine.length === 0) {
       const empty = document.createElement('div');
       empty.className = 'empty';
