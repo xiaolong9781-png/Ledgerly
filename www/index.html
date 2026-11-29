@@ -1446,7 +1446,11 @@
     if (all.length === 0) { alert('还没有账户，先去「账户」里加一个'); return; }
 
     favorActive = true;
-    favorSide = 'mine';
+
+    // 从哪一页进来就定方向：支出页 = 我出钱；收入页 = 别人出钱
+    const root = rootOf(data, selectedCategoryId);
+    favorSide = root && root.direction === 'in' ? 'other' : 'mine';
+    document.getElementById('favor-side').hidden = true;
 
     document.getElementById('favor-cat').textContent = categoryPath(data, selectedCategoryId);
     document.getElementById('favor-date').value = todayStr();
@@ -2154,7 +2158,7 @@
     const box = rootEl || listEl;
     const data = loadData();
     const trees = data.categories
-      .filter(c => c.parentId === null && c.direction !== 'transfer')
+      .filter(c => c.parentId === null && c.direction !== 'transfer' && c.direction !== 'item')
       .sort((a, b) => a.order - b.order);
 
     if (trees.length === 0) {
