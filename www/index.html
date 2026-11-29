@@ -1620,13 +1620,20 @@
   document.getElementById('favor-save').addEventListener('click', () => {
     const data = loadData();
 
-    const read = (boxId) => [...document.querySelectorAll('#' + boxId + ' .favor-amount')]
+    const merge = (list) => list.reduce((acc, p) => {
+      const hit = acc.find(x => x.accountId === p.accountId);
+      if (hit) hit.amount += p.amount;
+      else acc.push(p);
+      return acc;
+    }, []);
+
+    const read = (boxId) => merge([...document.querySelectorAll('#' + boxId + ' .favor-amount')]
       .map(inp => {
         const v = evalExpr(inp.value.trim() || '0');
         const amount = v === null ? toCents(inp.value) : Math.round(v * 100);
         return { accountId: inp.dataset.accountId, amount: amount };
       })
-      .filter(p => p.amount > 0);
+      .filter(p => p.amount > 0));
 
     const from = read('favor-from-list');
     const to = read('favor-to-list');
