@@ -199,7 +199,10 @@
     .favor-head { font-size: 13px; color: var(--sub); margin: 12px 2px 6px; }
     .favor-list { display: flex; flex-direction: column; gap: 6px; }
     .favor-row { display: flex; align-items: center; gap: 8px; }
-    .favor-name { flex: 1; font-size: 15px; }
+    .favor-select {
+      flex: 1; min-width: 0; padding: 8px 10px; border: 1px solid var(--line);
+      border-radius: 9px; font-size: 15px; background: #fafafa; color: var(--text); outline: none;
+    }
     .favor-amount {
       width: 110px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 9px;
       font-size: 15px; text-align: right; background: #fafafa; color: var(--text); outline: none;
@@ -710,6 +713,11 @@
     </div>
 
     <button id="txn-giver" type="button" class="entry-account" hidden>谁送的：未指定</button>
+
+    <label id="txn-count-wrap" style="display:flex;align-items:center;gap:8px;margin-bottom:10px;" hidden>
+      <input id="txn-count" type="checkbox" style="width:auto;margin:0;">
+      计入我的流水（取消就只留记录，谁的钱都不动）
+    </label>
 
     <label>日期
       <input id="txn-date" type="date">
@@ -1282,25 +1290,47 @@
         return;
       }
 
-      for (const acc of accounts) {
+      const add = document.createElement('button');
+      add.type = 'button';
+      add.className = 'split-add';
+      add.textContent = '＋ 添加账户';
+      add.style.marginTop = '6px';
+
+      const addRow = () => {
         const row = document.createElement('div');
         row.className = 'favor-row';
 
-        const name = document.createElement('span');
-        name.className = 'favor-name';
-        name.textContent = acc.name;
+        const sel = document.createElement('select');
+        sel.className = 'favor-select';
+        for (const acc of accounts) sel.appendChild(new Option(acc.name, acc.id));
 
         const inp = document.createElement('input');
         inp.type = 'text';
         inp.inputMode = 'decimal';
         inp.placeholder = '0.00';
-        inp.dataset.accountId = acc.id;
         inp.className = 'favor-amount';
+        inp.dataset.accountId = sel.value;
 
-        row.appendChild(name);
+        sel.addEventListener('change', () => { inp.dataset.accountId = sel.value; });
+
+        const del = document.createElement('button');
+        del.type = 'button';
+        del.className = 'split-del';
+        del.textContent = '×';
+        del.addEventListener('click', () => {
+          if (box.querySelectorAll('.favor-row').length <= 1) return;
+          row.remove();
+        });
+
+        row.appendChild(sel);
         row.appendChild(inp);
-        box.appendChild(row);
-      }
+        row.appendChild(del);
+        box.insertBefore(row, add);
+      };
+
+      add.addEventListener('click', addRow);
+      box.appendChild(add);
+      addRow();
     };
 
     fill(fromList, fromMine ? mine : others, fromMine ? '还没有我的账户' : '还没有他人账户，去「账户」里加一个');
@@ -4163,6 +4193,11 @@
     editGiverId = isItem ? (t.otherId || null) : null;
     updateEditGiverBtn(data);
 
+    // 人情往来：这里也能开关「计入我的流水」
+    const isFavor = t.type === 'transfer' && !!t.favor;
+    document.getElementById('txn-count-wrap').hidden = !isFavor;
+    document.getElementById('txn-count').checked = t.counted !== false;
+
     if (editIsNormal) {
       renderEditPayments();
     } else {
@@ -4267,6 +4302,10 @@
 
     t.date = document.getElementById('txn-date').value || todayStr();
     t.note = document.getElementById('txn-note').value.trim();
+
+    if (t.type === 'transfer' && t.favor) {
+      t.counted = document.getElementById('txn-count').checked;
+    }
 
     saveData(data);
     document.getElementById('txn-edit').close();
