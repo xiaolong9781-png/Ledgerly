@@ -53,6 +53,18 @@
       box-shadow: 0 3px 10px rgba(10, 132, 255, .3);
     }
     .record-btn:active { background: #0a76e0; }
+    /* 次要按钮：转账那种，不是主操作 */
+    .record-btn-alt {
+      margin-top: -6px;
+      background: #e8e8ed; color: var(--text); box-shadow: none;
+    }
+    .record-btn-alt:active { background: #dcdce4; }
+
+    /* 账户页里的分组标题 */
+    .section-title {
+      margin: 22px 2px 10px;
+      font-size: 13px; color: var(--sub); letter-spacing: .5px;
+    }
 
     /* 系统页的每一行 */
     .sys-row.danger-row { color: var(--danger); }
@@ -165,6 +177,8 @@
       background: #fafafa; color: var(--text); font-size: 15px; cursor: pointer;
     }
     .dir-choice button.on { border-color: var(--accent); background: rgba(10, 132, 255, .12); color: var(--accent); }
+    /* 账户类型只有两个选项 */
+    .dir-choice.kind-choice { grid-template-columns: repeat(2, 1fr); }
     .danger {
       width: 100%; margin-top: 12px; padding: 12px; border: none; border-radius: 10px;
       background: transparent; color: var(--danger); font-size: 15px; cursor: pointer;
@@ -503,10 +517,8 @@
 
     <button id="sheet-account" class="entry-account">账户</button>
 
-    <!-- 只有记物品才出现：谁送的可以填，也可以空着（有人要保密） -->
-    <div class="entry-meta" id="entry-giver-row" hidden>
-      <input type="text" id="entry-giver" placeholder="谁送的（可不填）" autocomplete="off">
-    </div>
+    <!-- 只有记物品才出现：谁送的（他人账户），也可以不指定 -->
+    <button id="sheet-giver" class="entry-account" hidden>谁送的：未指定</button>
 
     <div class="entry-meta">
       <input type="date" id="entry-date">
@@ -622,9 +634,7 @@
       </label>
     </div>
 
-    <label id="txn-giver-wrap">谁送的
-      <input id="txn-giver" type="text" placeholder="可不填" autocomplete="off">
-    </label>
+    <button id="txn-giver" type="button" class="entry-account" hidden>谁送的：未指定</button>
 
     <label>日期
       <input id="txn-date" type="date">
@@ -673,6 +683,15 @@
     </div>
   </dialog>
 
+  <!-- 选择他人账户（谁送的） -->
+  <dialog id="giver-pick">
+    <h2>谁送的</h2>
+    <div class="picker-body" id="giver-body"></div>
+    <div class="actions">
+      <button id="giver-cancel">取消</button>
+    </div>
+  </dialog>
+
   <!-- 选择资金账户 -->
   <dialog id="account-pick">
     <h2>资金账户</h2>
@@ -689,6 +708,11 @@
     <label>名称
       <input id="a-name" type="text" placeholder="微信 / 现金 / 银行卡" autocomplete="off">
     </label>
+    <div class="dir-choice kind-choice" id="a-kind">
+      <button type="button" data-kind="self" class="on">我的账户</button>
+      <button type="button" data-kind="other">他人账户</button>
+    </div>
+    <p class="field-tip" id="a-kind-tip" hidden>他人账户只用来记「谁送的」，不进你的资金，也没有余额。</p>
     <label>初始资金（元）
       <input id="a-balance" type="text" inputmode="decimal" placeholder="0.00" autocomplete="off">
     </label>
@@ -822,15 +846,7 @@
       gift.direction = 'transfer';
     }
 
-    // 2. 没有转账树就补一棵
-    const hasTransfer = data.categories.some(c => c.parentId === null && c.direction === 'transfer');
-    if (!hasTransfer) {
-      data.categories.push({
-        id: uid(), parentId: null, name: '转账', order: 99, direction: 'transfer'
-      });
-    }
-
-    // 2.5 没有物品树也补一棵（物品 = 别人买给你/送你的实物，不碰资金账户）
+    // 2. 没有物品树也补一棵（物品 = 别人买给你/送你的实物，不碰资金账户）
     const hasItem = data.categories.some(c => c.parentId === null && c.direction === 'item');
     if (!hasItem) {
       const maxOrder = data.categories
@@ -966,15 +982,15 @@
     }
   }
 
-  /** 四棵预设树：支出带七个大类，收入、转账、物品为空
-   *  这里用固定 id 而不是随机 id，保证同样的数据每次读出来 id 都一样 */
+  /** 三棵预设树：支出带七个大类，收入、物品为空
+   *  这里用固定 id 而不是随机 id，保证同样的数据每次读出来 id 都一样
+   *  转账不再是一棵树了，它变成账户页里的一个按钮 */
   function defaultCategories() {
     const result = [];
 
     const trees = [
       { id: 'tree-expense', name: '支出', direction: 'out', children: ['衣', '食', '住', '行', '娱', '医', '杂'] },
       { id: 'tree-income', name: '收入', direction: 'in', children: [] },
-      { id: 'tree-transfer', name: '转账', direction: 'transfer', children: [] },
       { id: 'tree-item', name: '物品', direction: 'item', children: [] }
     ];
 
@@ -1010,6 +1026,11 @@
     const n = Number(cleaned);
     if (!Number.isFinite(n)) return 0;
     return Math.round(n * 100);
+  }
+
+  /** 我的账户：涉及钱的地方都只列这些，他人账户不参与 */
+  function myAccounts(data) {
+    return data.accounts.filter(a => a.kind !== 'other');
   }
 
   /**
@@ -1079,13 +1100,7 @@
     renderCategories(catBox);
     listEl.appendChild(catBox);
 
-    // 转账树不用「记一笔」：点下面任何一个账户就直接开转账弹窗，
-    // 那条按钮在这儿只是个多余的提醒
-    const data = loadData();
-    const tree = data.categories.find(c => c.id === currentTreeId);
-    const isTransferTree = !!(tree && tree.direction === 'transfer');
-
-    if (!isTransferTree) listEl.appendChild(recordButton());
+    listEl.appendChild(recordButton());
 
     const ledgerBox = document.createElement('div');
     renderLedger(ledgerBox);
@@ -1315,7 +1330,9 @@
         } else if (t.type === 'item') {
           // 物品：别人买给你/送你的实物，只有估值，不经过账户，也不算收支
           cat.textContent = categoryPath(data, t.categoryId);
-          acc.textContent = [t.giver ? t.giver + ' 送的' : '', t.note].filter(Boolean).join(' · ') || '物品';
+          const giver = data.accounts.find(a => a.id === t.otherId);
+          const giverName = giver ? giver.name : (t.giver || '');
+          acc.textContent = [giverName ? giverName + ' 送的' : '', t.note].filter(Boolean).join(' · ') || '物品';
           amt.className = 'amt item';
           amt.textContent = formatMoney(t.amount);
         } else {
@@ -1342,28 +1359,16 @@
   function renderAccounts() {
     const data = loadData();
 
-    const addBtn = document.createElement('button');
-    addBtn.className = 'record-btn';
-    addBtn.textContent = '＋ 添加账户';
-    addBtn.addEventListener('click', () => openAccountEditor(null));
+    const mine = data.accounts.filter(a => a.kind !== 'other');
+    const others = data.accounts.filter(a => a.kind === 'other');
 
-    // 一个账户都没有时，这个按钮自然就是第一个
-    if (data.accounts.length === 0) {
-      listEl.appendChild(addBtn);
-
-      const empty = document.createElement('div');
-      empty.className = 'empty';
-      empty.textContent = '还没有账户，点上面的 ＋ 添加第一个';
-      listEl.appendChild(empty);
-      return;
-    }
-
-    const accounts = [...data.accounts].sort((a, b) => {
+    const sorted = (list) => [...list].sort((a, b) => {
       if (a.archived !== b.archived) return a.archived ? 1 : -1;
       return a.order - b.order;
     });
 
-    for (const acc of accounts) {
+    /** 画一个账户行 */
+    function accountRow(acc) {
       const row = document.createElement('div');
       row.className = 'item';
       if (acc.archived) row.classList.add('archived');
@@ -1371,20 +1376,62 @@
       const left = document.createElement('div');
       left.innerHTML = '<div class="name"></div><div class="hint"></div>';
       left.querySelector('.name').textContent = acc.name;
-      left.querySelector('.hint').textContent = '初始 ' + formatMoney(acc.initialBalance);
 
       const right = document.createElement('div');
       right.className = 'balance';
-      right.textContent = formatMoney(accountBalance(acc, data.txns));
+
+      if (acc.kind === 'other') {
+        // 他人的账户不进我的资金，不给余额
+        left.querySelector('.hint').textContent = '只用来记物品，不进我的资金';
+        right.textContent = '';
+      } else {
+        left.querySelector('.hint').textContent = '初始 ' + formatMoney(acc.initialBalance);
+        right.textContent = formatMoney(accountBalance(acc, data.txns));
+      }
 
       row.appendChild(left);
       row.appendChild(right);
       row.addEventListener('click', () => openAccountEditor(acc));
-      listEl.appendChild(row);
+      return row;
     }
 
-    // 已经有账户了，添加按钮就放到列表最下面
+    // 我的账户
+    if (mine.length === 0) {
+      const empty = document.createElement('div');
+      empty.className = 'empty';
+      empty.textContent = '还没有账户，点下面的 ＋ 添加第一个';
+      listEl.appendChild(empty);
+    } else {
+      for (const acc of sorted(mine)) listEl.appendChild(accountRow(acc));
+    }
+
+    const addBtn = document.createElement('button');
+    addBtn.className = 'record-btn';
+    addBtn.textContent = '＋ 添加账户';
+    addBtn.addEventListener('click', () => openAccountEditor(null));
     listEl.appendChild(addBtn);
+
+    // 账户互转：原来在首页的分类树里，挪到这儿更顺手
+    const transferBtn = document.createElement('button');
+    transferBtn.className = 'record-btn record-btn-alt';
+    transferBtn.textContent = '⇄ 账户互转资金';
+    transferBtn.addEventListener('click', () => openTransfer());
+    listEl.appendChild(transferBtn);
+
+    const tip = document.createElement('div');
+    tip.className = 'tree-hint';
+    tip.textContent = '把一个账户的钱挪到另一个账户，不算收支，只改两个账户的余额。';
+    listEl.appendChild(tip);
+
+    // 他人账户：只用来记「谁送的」，跟我的资金无关
+    if (others.length > 0) {
+      const title = document.createElement('div');
+      title.className = 'section-title';
+      title.textContent = '他人账户';
+      listEl.appendChild(title);
+
+      for (const acc of sorted(others)) listEl.appendChild(accountRow(acc));
+    }
   }
 
   // ---------- 系统页 ----------
@@ -1439,7 +1486,7 @@
     const box = rootEl || listEl;
     const data = loadData();
     const trees = data.categories
-      .filter(c => c.parentId === null)
+      .filter(c => c.parentId === null && c.direction !== 'transfer')
       .sort((a, b) => a.order - b.order);
 
     if (trees.length === 0) {
@@ -1471,19 +1518,12 @@
 
     const tree = trees.find(t => t.id === currentTreeId);
 
-    // 转账和物品都不是「收支」，各给一行小字说明，免得看不懂
-    if (tree.direction === 'transfer') {
-      box.appendChild(treeHint('点下面任何一个账户就能转账，转出、转入在弹窗里选。不算收支，只改各账户余额。'));
-    } else if (tree.direction === 'item') {
+    // 物品不是收支，给一行小字说明，免得看不懂
+    if (tree.direction === 'item') {
       box.appendChild(treeHint('别人买给你、送你的实物（冰箱、衣服）。按估值记一笔，不扣任何账户，也不算收支。'));
     }
 
-    // 转账树：下面挂的是资金账户
-    if (tree.direction === 'transfer') {
-      box.appendChild(renderAccountsGrid(data));
-    } else {
-      box.appendChild(renderLevel(data, tree.id, 0));
-    }
+    box.appendChild(renderLevel(data, tree.id, 0));
   }
 
   /** 分类页顶部那行灰字说明 */
@@ -1577,43 +1617,6 @@
     return frag;
   }
 
-  /** 转账树的网格：每一项是一个资金账户，点它就开转账 */
-  function renderAccountsGrid(data) {
-    const frag = document.createDocumentFragment();
-    const grid = document.createElement('div');
-    grid.className = 'grid';
-    const accounts = [...data.accounts].sort((a, b) => a.order - b.order);
-
-    if (accounts.length === 0) {
-      const empty = document.createElement('div');
-      empty.className = 'empty';
-      empty.style.gridColumn = '1 / -1';
-      empty.textContent = '还没有资金账户，点 ＋ 添加';
-      grid.appendChild(empty);
-    }
-
-    for (const acc of accounts) {
-      const cell = document.createElement('div');
-      cell.className = 'cell';
-      cell.innerHTML = '<span class="acc-name"></span><span class="acc-bal"></span>';
-      cell.querySelector('.acc-name').textContent = acc.name;
-      cell.querySelector('.acc-bal').textContent = formatMoney(accountBalance(acc, data.txns));
-
-      cell.addEventListener('click', () => openTransfer(acc.id));
-      bindLongPress(cell, () => openAccountEditor(acc));
-      grid.appendChild(cell);
-    }
-
-    const addCell = document.createElement('div');
-    addCell.className = 'cell add';
-    addCell.textContent = '＋';
-    addCell.addEventListener('click', () => openAccountEditor(null));
-    grid.appendChild(addCell);
-
-    frag.appendChild(grid);
-    return frag;
-  }
-
   /**
    * 长按绑定。触发后短暂拦截 click，避免长按又触发点击。
    */
@@ -1693,11 +1696,12 @@
     const keyword = filterMode === 'category' ? search.value.trim() : '';
 
     if (filterMode === 'account') {
-      if (data.accounts.length === 0) {
+      const list = myAccounts(data);
+      if (list.length === 0) {
         body.innerHTML = '<div class="empty" style="padding:20px">还没有账户</div>';
         return;
       }
-      for (const a of data.accounts) {
+      for (const a of list) {
         const row = document.createElement('div');
         row.className = 'picker-row';
         if (a.id === filterAccountId) row.classList.add('sel');
@@ -2086,6 +2090,19 @@
   const aDelete = document.getElementById('a-delete');
 
   let editingAccountId = null;
+  let selectedAccountKind = 'self';   // self（我的账户）/ other（他人账户）
+
+  function updateKindButtons() {
+    for (const b of document.querySelectorAll('[data-kind]')) {
+      b.classList.toggle('on', b.dataset.kind === selectedAccountKind);
+    }
+    const isOther = selectedAccountKind === 'other';
+    document.getElementById('a-kind-tip').hidden = !isOther;
+    // 他人账户没有余额，也没有校准
+    aBalance.parentElement.hidden = isOther;
+    document.getElementById('a-balance-tip').hidden = true;
+    document.getElementById('a-adjust').hidden = isOther || !editingAccountId;
+  }
 
   function openAccountEditor(account) {
     editingAccountId = account ? account.id : null;
@@ -2093,14 +2110,28 @@
     aName.value = account ? account.name : '';
     aBalance.value = account ? (account.initialBalance / 100).toFixed(2) : '';
     aBalance.disabled = false;
+
+    selectedAccountKind = account && account.kind === 'other' ? 'other' : 'self';
+
+    // 已经建好的账户不再改类型（免得一改就把余额藏起来）
+    document.getElementById('a-kind').hidden = !!account;
+
     document.getElementById('a-balance-tip').hidden = !account;
     aDelete.hidden = !account;
-    document.getElementById('a-adjust').hidden = !account;
     document.getElementById('a-move').hidden = !account;
     if (account) {
       document.getElementById('a-archive').textContent = account.archived ? '取消归档' : '归档';
     }
+
+    updateKindButtons();
     accountEditor.showModal();
+  }
+
+  for (const b of document.querySelectorAll('[data-kind]')) {
+    b.addEventListener('click', () => {
+      selectedAccountKind = b.dataset.kind;
+      updateKindButtons();
+    });
   }
 
   document.getElementById('a-save').addEventListener('click', () => {
@@ -2108,14 +2139,16 @@
     if (!name) { alert('给账户起个名字'); return; }
 
     const data = loadData();
-    const cents = toCents(aBalance.value);
+    const isOther = selectedAccountKind === 'other';
+    const cents = isOther ? 0 : toCents(aBalance.value);
 
     if (editingAccountId) {
       const acc = data.accounts.find(a => a.id === editingAccountId);
       if (acc) {
+        const wasOther = acc.kind === 'other';
         // 初始资金可以改：它只是「记账开始前的起点」，不动任何历史流水，
         // 只是把整个账户的余额平移一下。所以改之前问一句。
-        if (cents !== acc.initialBalance) {
+        if (!wasOther && cents !== acc.initialBalance) {
           const ok = confirm(
             '把「' + name + '」的初始资金从 ' + formatMoney(acc.initialBalance) +
             ' 改成 ' + formatMoney(cents) + '？\n' +
@@ -2124,12 +2157,13 @@
           if (!ok) return;
         }
         acc.name = name;
-        acc.initialBalance = cents;
+        if (!wasOther) acc.initialBalance = cents;
       }
     } else {
       data.accounts.push({
         id: uid(), name: name, initialBalance: cents,
-        order: data.accounts.length, archived: false
+        order: data.accounts.length, archived: false,
+        kind: selectedAccountKind
       });
     }
 
@@ -2323,6 +2357,7 @@
   let entryAccountId = null;     // 只有一个账户时，从哪个账户出/进
   let entryExpr = '0';           // 金额算式，比如 "35" 或 "100+40"
   let entryPayments = [];        // 分摊明细：[{ accountId, amount（分） }]，空表示不分摊
+  let entryGiverId = null;       // 物品记「谁送的」：他人账户的 id，空表示不指定
 
   // 数字键盘的键，3 列 4 行
   const KEYS = ['7', '8', '9', '4', '5', '6', '1', '2', '3', '.', '0', 'back'];
@@ -2393,8 +2428,13 @@
 
     // 物品不经过账户，整个账户按钮藏起来
     sheetAccountBtn.hidden = itemMode;
-    // 「谁送的」只有记物品才问，而且可以不填
-    document.getElementById('entry-giver-row').hidden = !itemMode;
+    // 「谁送的」只有记物品才问，选的是他人账户，也可以不指定
+    const giverBtn = document.getElementById('sheet-giver');
+    giverBtn.hidden = !itemMode;
+    if (itemMode) {
+      const g = data.accounts.find(a => a.id === entryGiverId);
+      giverBtn.textContent = g ? '谁送的：' + g.name : '谁送的：未指定';
+    }
 
     if (itemMode) {
       sheetAccountBtn.textContent = '';
@@ -2464,10 +2504,10 @@
 
     // 物品不动钱，没账户也能记；其余三棵树必须有资金账户
     if (!itemMode) {
-      if (data.accounts.length === 0) { alert('还没有资金账户，先去「账户」里加一个'); return; }
+      if (myAccounts(data).length === 0) { alert('还没有资金账户，先去「账户」里加一个'); return; }
 
       // 之前选的账户如果被删了，退回第一个
-      if (!data.accounts.some(a => a.id === entryAccountId)) {
+      if (!myAccounts(data).some(a => a.id === entryAccountId)) {
         entryAccountId = data.accounts[0].id;
       }
     }
@@ -2477,7 +2517,7 @@
     // 日期默认今天，备注清空，谁送的也清空
     document.getElementById('entry-date').value = todayStr();
     document.getElementById('entry-note').value = '';
-    document.getElementById('entry-giver').value = '';
+    entryGiverId = null;
 
     renderSheet();
     sheetEl.classList.add('on');
@@ -2500,7 +2540,7 @@
   /** 点账户按钮：先列账户让你换，底部另有一条路去「组合支付」 */
   function openAccountPick() {
     const data = loadData();
-    const usable = data.accounts.filter(a => !a.archived);
+    const usable = myAccounts(data).filter(a => !a.archived);
 
     if (usable.length === 0) { alert('先去「账户」里加一个资金账户'); return; }
 
@@ -2542,7 +2582,7 @@
     if (v === null || v <= 0) { alert('先输入金额，再组合支付'); return; }
 
     const data = loadData();
-    const usable = data.accounts.filter(a => !a.archived);
+    const usable = myAccounts(data).filter(a => !a.archived);
     if (usable.length === 0) { alert('先去加一个资金账户'); return; }
 
     const total = Math.round(v * 100);
@@ -2570,7 +2610,7 @@
       row.className = 'split-row';
 
       const sel = document.createElement('select');
-      for (const a of data.accounts) {
+      for (const a of myAccounts(data)) {
         const opt = document.createElement('option');
         opt.value = a.id;
         opt.textContent = a.name;
@@ -2664,13 +2704,14 @@
 
   document.getElementById('split-add').addEventListener('click', () => {
     const data = loadData();
-    if (data.accounts.length === 0) return;
+    const mine = myAccounts(data);
+    if (mine.length === 0) return;
 
     // 默认挑一个还没用过的账户，避免加出来两行是同一个
     const used = new Set(entryPayments.map(p => p.accountId));
-    const free = data.accounts.find(a => !used.has(a.id));
+    const free = mine.find(a => !used.has(a.id));
 
-    entryPayments.push({ accountId: free ? free.id : data.accounts[0].id, amount: 0 });
+    entryPayments.push({ accountId: free ? free.id : mine[0].id, amount: 0 });
     renderSplit();
     // 新加的这一行当「最后一行」，用剩下的金额补上
     // 比如只有现金一行填了 20、总额 30，加微信后微信自动变 10
@@ -2703,14 +2744,14 @@
     const data = loadData();
     pickerBody.innerHTML = '';
 
-    if (data.accounts.length === 0) {
+    if (myAccounts(data).length === 0) {
       const empty = document.createElement('div');
       empty.className = 'empty';
       empty.textContent = '还没有账户，先去「账户」里加一个';
       pickerBody.appendChild(empty);
     }
 
-    for (const acc of data.accounts) {
+    for (const acc of myAccounts(data)) {
       const row = document.createElement('div');
       row.className = 'picker-row';
       if (acc.id === entryAccountId) row.classList.add('sel');
@@ -2744,7 +2785,8 @@
         type: 'item',
         amount: cents,
         categoryId: selectedCategoryId,
-        giver: document.getElementById('entry-giver').value.trim(),
+        giver: '',
+        otherId: entryGiverId || null,
         date: dateVal,
         note: noteVal,
         createdAt: Date.now()
@@ -2786,30 +2828,105 @@
     render();
   }
 
+  // ---------- 选「谁送的」（他人账户） ----------
+
+  let editGiverId = null;     // 编辑弹窗里暂存的「谁送的」
+  let giverPickTarget = 'sheet';  // 'sheet' 记一笔面板 / 'edit' 编辑弹窗
+
+  function updateEditGiverBtn(data) {
+    const btn = document.getElementById('txn-giver');
+    const t = data.txns.find(x => x.id === editingTxnId);
+    const isItem = !!(t && t.type === 'item');
+
+    btn.hidden = !isItem;
+    if (!isItem) return;
+
+    const g = data.accounts.find(a => a.id === editGiverId);
+    btn.textContent = g ? '谁送的：' + g.name : '谁送的：未指定';
+  }
+
+  /** 谁送的：不指定 / 各个他人账户 */
+  function openGiverPick(target) {
+    giverPickTarget = target || 'sheet';
+
+    const data = loadData();
+    const others = data.accounts.filter(a => a.kind === 'other' && !a.archived);
+    const current = giverPickTarget === 'edit' ? editGiverId : entryGiverId;
+
+    const body = document.getElementById('giver-body');
+    body.innerHTML = '';
+
+    const none = document.createElement('div');
+    none.className = 'picker-row' + (current ? '' : ' sel');
+    none.textContent = '不指定（保密）';
+    none.addEventListener('click', () => {
+      pickGiver(null);
+    });
+    body.appendChild(none);
+
+    for (const acc of others) {
+      const row = document.createElement('div');
+      row.className = 'picker-row' + (acc.id === current ? ' sel' : '');
+      row.textContent = acc.name;
+      row.addEventListener('click', () => pickGiver(acc.id));
+      body.appendChild(row);
+    }
+
+    if (others.length === 0) {
+      const tip = document.createElement('div');
+      tip.className = 'empty-tip';
+      tip.textContent = '还没有他人账户。去「账户」页添加一个，比如 老妈、老爸。';
+      body.appendChild(tip);
+    }
+
+    document.getElementById('giver-pick').showModal();
+  }
+
+  function pickGiver(id) {
+    if (giverPickTarget === 'edit') {
+      editGiverId = id;
+      updateEditGiverBtn(loadData());
+    } else {
+      entryGiverId = id;
+      renderSheet();
+    }
+    document.getElementById('giver-pick').close();
+  }
+
+  document.getElementById('giver-cancel').addEventListener('click', () => {
+    document.getElementById('giver-pick').close();
+  });
+
+  document.getElementById('sheet-giver').addEventListener('click', () => openGiverPick('sheet'));
+  document.getElementById('txn-giver').addEventListener('click', () => openGiverPick('edit'));
+
   // ---------- 转账 ----------
 
   /**
-   * 打开转账弹窗。点转账树里的某个账户时，把它预设成「从」。
+   * 打开转账弹窗。入口是账户页那条「⇄ 账户互转资金」。
+   * 只列「我的账户」——他人的账户不参与转账。
    */
   function openTransfer(fromId) {
     const data = loadData();
-    if (data.accounts.length < 2) { alert('至少要两个账户才能转账，先去「账户」里加一个'); return; }
+    const mine = data.accounts.filter(a => a.kind !== 'other');
+
+    if (mine.length < 2) { alert('至少要两个自己的账户才能互转，先去「账户」里再加一个'); return; }
 
     const fromSel = document.getElementById('tf-from');
     const toSel = document.getElementById('tf-to');
 
     fromSel.innerHTML = '';
     toSel.innerHTML = '';
-    for (const a of data.accounts) {
+    for (const a of mine) {
       fromSel.appendChild(new Option(a.name, a.id));
       toSel.appendChild(new Option(a.name, a.id));
     }
 
-    fromSel.value = fromId || data.accounts[0].id;
+    fromSel.value = fromId || mine[0].id;
 
     // 「到」默认选一个不同的账户
-    const other = data.accounts.find(a => a.id !== fromSel.value);
-    toSel.value = other ? other.id : data.accounts[1].id;
+    const other = mine.find(a => a.id !== fromSel.value);
+    toSel.value = other ? other.id : mine[1].id;
 
     document.getElementById('tf-amount').value = '';
     document.getElementById('tf-date').value = todayStr();
@@ -3059,7 +3176,9 @@
         // 物品 → 收入样的一条流水，账户留空，对方自己标「不计入收支」
         // 谁送的并进备注，因为表里没有这一列
         const c = splitCategoryPath(data, t.categoryId);
-        const itemNote = [t.giver ? t.giver + '送的' : '', t.note].filter(Boolean).join(' · ');
+        const giver = data.accounts.find(a => a.id === t.otherId);
+        const giverName = giver ? giver.name : (t.giver || '');
+        const itemNote = [giverName ? giverName + '送的' : '', t.note].filter(Boolean).join(' · ');
         rows.push([t.date || '', '收入', money(t.amount), c.first, c.more,
           '', '', '', itemNote]);
         continue;
@@ -3186,7 +3305,8 @@
           id: uid(), name: inc.name,
           // 合并导入时，新账户沿用导入数据里的初始资金，不要一律抹成 0
           initialBalance: Number(inc.initialBalance) || 0,
-          order: current.accounts.length, archived: false
+          order: current.accounts.length, archived: false,
+          kind: inc.kind === 'other' ? 'other' : 'self'
         };
         current.accounts.push(hit);
       }
@@ -3245,6 +3365,7 @@
         copy.accountId = accIdMap.get(copy.accountId) || copy.accountId;
       } else if (copy.type === 'item') {
         copy.categoryId = catIdMap.get(copy.categoryId) || copy.categoryId;
+        if (copy.otherId) copy.otherId = accIdMap.get(copy.otherId) || copy.otherId;
       }
 
       current.txns.push(copy);
@@ -3632,8 +3753,8 @@
 
     // 只有物品有「谁送的」
     const isItem = t.type === 'item';
-    document.getElementById('txn-giver-wrap').hidden = !isItem;
-    document.getElementById('txn-giver').value = isItem ? (t.giver || '') : '';
+    editGiverId = isItem ? (t.otherId || null) : null;
+    updateEditGiverBtn(data);
 
     if (editIsNormal) {
       renderEditPayments();
@@ -3658,7 +3779,7 @@
       row.className = 'split-row';
 
       const sel = document.createElement('select');
-      for (const a of data.accounts) {
+      for (const a of myAccounts(data)) {
         const opt = document.createElement('option');
         opt.value = a.id;
         opt.textContent = a.name;
@@ -3702,12 +3823,13 @@
 
   document.getElementById('txn-add-pay').addEventListener('click', () => {
     const data = loadData();
-    if (data.accounts.length === 0) return;
+    const mine = myAccounts(data);
+    if (mine.length === 0) return;
 
     const used = new Set(editPayments.map(p => p.accountId));
-    const free = data.accounts.find(a => !used.has(a.id));
+    const free = mine.find(a => !used.has(a.id));
 
-    editPayments.push({ accountId: free ? free.id : data.accounts[0].id, amount: 0 });
+    editPayments.push({ accountId: free ? free.id : mine[0].id, amount: 0 });
     renderEditPayments();
   });
 
@@ -3733,7 +3855,7 @@
       const cents = toCents(document.getElementById('txn-amount').value);
       if (cents <= 0) { alert('金额要大于 0'); return; }
       t.amount = cents;
-      if (t.type === 'item') t.giver = document.getElementById('txn-giver').value.trim();
+      if (t.type === 'item') t.otherId = editGiverId;
     }
 
     t.date = document.getElementById('txn-date').value || todayStr();
