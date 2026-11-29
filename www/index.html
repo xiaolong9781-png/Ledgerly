@@ -765,7 +765,7 @@
       <input id="c-name" type="text" placeholder="衣 / 食 / 早餐" autocomplete="off">
     </label>
     <div id="c-direction" hidden>
-      <label>这棵树算</label>
+      <label>归类为</label>
       <div class="dir-choice">
         <button type="button" data-dir="out" class="on">支出</button>
         <button type="button" data-dir="in">收入</button>
@@ -1599,7 +1599,7 @@
       .sort((a, b) => a.order - b.order);
 
     if (trees.length === 0) {
-      box.innerHTML = '<div class="empty">还没有分类树</div>';
+      box.innerHTML = '<div class="empty">还没有分类</div>';
       return;
     }
 
@@ -4046,7 +4046,7 @@
 
   /** 第二档：全部清空，恢复到刚装好时的样子 */
   document.getElementById('reset-all').addEventListener('click', () => {
-    if (!confirm('账户、流水、分类全部清空，恢复到刚装好时的三棵树？')) return;
+    if (!confirm('账户、流水、分类全部清空，恢复到刚装好的样子？')) return;
     if (!confirm('真的清空？这一步不能撤销。要留底稿就先「导出备份」。')) return;
 
     // 老版本可能还留着浏览器存储里的旧数据，一起抹掉，免得下次启动又被读回来
