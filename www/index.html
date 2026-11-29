@@ -3116,9 +3116,9 @@
 
     sheetPath.textContent = selectedCategoryId ? categoryPath(data, selectedCategoryId) : '未选择分类';
 
-    // 人情往来：收到东西不动账户；收到钱 / 送出钱要选一个自己的账户
+    // 资金账户已经改成面板里的「账户 + 金额」行了，这个按钮不再显示
     const moneyFlow = itemMode && entryFlow !== 'item';
-    sheetAccountBtn.hidden = itemMode && !moneyFlow;
+    sheetAccountBtn.hidden = true;
 
     const flowRow = document.getElementById('entry-flow');
     flowRow.hidden = !itemMode;
