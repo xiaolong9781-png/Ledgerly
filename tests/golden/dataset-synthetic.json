@@ -1,0 +1,346 @@
+{
+  "version": 1,
+  "seededExpense": true,
+  "accounts": [
+    {
+      "id": "a-wx",
+      "name": "微信",
+      "initialBalance": 100000,
+      "order": 0,
+      "archived": false,
+      "kind": "self"
+    },
+    {
+      "id": "a-cash",
+      "name": "现金",
+      "initialBalance": 50000,
+      "order": 1,
+      "archived": false,
+      "kind": "self"
+    },
+    {
+      "id": "a-bank",
+      "name": "建行",
+      "initialBalance": 0,
+      "order": 2,
+      "archived": false,
+      "kind": "self"
+    },
+    {
+      "id": "a-old",
+      "name": "旧卡",
+      "initialBalance": 10000,
+      "order": 3,
+      "archived": true,
+      "kind": "self"
+    },
+    {
+      "id": "a-mom",
+      "name": "老妈",
+      "initialBalance": 0,
+      "order": 4,
+      "archived": false,
+      "kind": "other"
+    },
+    {
+      "id": "a-zhang",
+      "name": "老张",
+      "initialBalance": 0,
+      "order": 5,
+      "archived": false,
+      "kind": "other"
+    }
+  ],
+  "categories": [
+    {
+      "id": "t-out",
+      "name": "支出",
+      "parentId": null,
+      "order": 0,
+      "direction": "out"
+    },
+    {
+      "id": "c-food",
+      "name": "食",
+      "parentId": "t-out",
+      "order": 0
+    },
+    {
+      "id": "c-food-1",
+      "name": "午餐",
+      "parentId": "c-food",
+      "order": 0
+    },
+    {
+      "id": "c-food-2",
+      "name": "买菜",
+      "parentId": "c-food",
+      "order": 0
+    },
+    {
+      "id": "c-cloth",
+      "name": "衣",
+      "parentId": "t-out",
+      "order": 0
+    },
+    {
+      "id": "c-home",
+      "name": "住",
+      "parentId": "t-out",
+      "order": 0
+    },
+    {
+      "id": "t-in",
+      "name": "收入",
+      "parentId": null,
+      "order": 0,
+      "direction": "in"
+    },
+    {
+      "id": "c-salary",
+      "name": "工资",
+      "parentId": "t-in",
+      "order": 0
+    },
+    {
+      "id": "c-gift-in",
+      "name": "红包",
+      "parentId": "t-in",
+      "order": 0
+    },
+    {
+      "id": "t-favor",
+      "name": "人情往来",
+      "parentId": null,
+      "order": 0,
+      "direction": "item"
+    },
+    {
+      "id": "c-favor-out",
+      "name": "送礼",
+      "parentId": "t-favor",
+      "order": 0
+    },
+    {
+      "id": "c-favor-in",
+      "name": "收礼",
+      "parentId": "t-favor",
+      "order": 0
+    }
+  ],
+  "txns": [
+    {
+      "id": "n1",
+      "type": "normal",
+      "amount": 2500,
+      "direction": "out",
+      "payments": [
+        {
+          "accountId": "a-wx",
+          "amount": 2500
+        }
+      ],
+      "categoryId": "c-food-1",
+      "date": "2026-11-01",
+      "note": "午饭",
+      "createdAt": 1
+    },
+    {
+      "id": "n2",
+      "type": "normal",
+      "amount": 14000,
+      "direction": "out",
+      "payments": [
+        {
+          "accountId": "a-wx",
+          "amount": 10000
+        },
+        {
+          "accountId": "a-cash",
+          "amount": 4000
+        }
+      ],
+      "categoryId": "c-food-2",
+      "date": "2026-11-02",
+      "note": "超市",
+      "createdAt": 2
+    },
+    {
+      "id": "n3",
+      "type": "normal",
+      "amount": 800000,
+      "direction": "in",
+      "payments": [
+        {
+          "accountId": "a-bank",
+          "amount": 800000
+        }
+      ],
+      "categoryId": "c-salary",
+      "date": "2026-11-05",
+      "note": "工资",
+      "createdAt": 3
+    },
+    {
+      "id": "tr1",
+      "type": "transfer",
+      "amount": 50000,
+      "accountId": "a-wx",
+      "toAccountId": "a-bank",
+      "date": "2026-11-06",
+      "note": "还信用卡",
+      "createdAt": 4
+    },
+    {
+      "id": "ad1",
+      "type": "adjust",
+      "amount": -3000,
+      "accountId": "a-cash",
+      "date": "2026-11-07",
+      "note": "盘账",
+      "createdAt": 5
+    },
+    {
+      "id": "f1",
+      "type": "favor",
+      "dir": "out",
+      "counted": true,
+      "amount": 50000,
+      "categoryId": "c-favor-out",
+      "fromList": [
+        {
+          "accountId": "a-wx",
+          "amount": 50000
+        }
+      ],
+      "toList": [
+        {
+          "accountId": "a-mom",
+          "amount": 50000
+        }
+      ],
+      "date": "2026-11-08",
+      "note": "给老妈",
+      "createdAt": 6
+    },
+    {
+      "id": "f2",
+      "type": "favor",
+      "dir": "out",
+      "counted": false,
+      "amount": 20000,
+      "categoryId": "c-favor-out",
+      "fromList": [
+        {
+          "accountId": "a-cash",
+          "amount": 20000
+        }
+      ],
+      "toList": [
+        {
+          "accountId": "a-zhang",
+          "amount": 20000
+        }
+      ],
+      "date": "2026-11-09",
+      "note": "送二手手机",
+      "createdAt": 7
+    },
+    {
+      "id": "f3",
+      "type": "favor",
+      "dir": "in",
+      "counted": true,
+      "amount": 30000,
+      "categoryId": "c-favor-in",
+      "fromList": [
+        {
+          "accountId": "a-mom",
+          "amount": 30000
+        }
+      ],
+      "toList": [
+        {
+          "accountId": "a-wx",
+          "amount": 30000
+        }
+      ],
+      "date": "2026-11-10",
+      "note": "老妈给的",
+      "createdAt": 8
+    },
+    {
+      "id": "f4",
+      "type": "favor",
+      "dir": "gift",
+      "counted": false,
+      "amount": 300000,
+      "categoryId": "c-favor-in",
+      "otherId": "a-mom",
+      "fromList": [],
+      "toList": [],
+      "date": "2026-11-11",
+      "note": "冰箱",
+      "createdAt": 9
+    },
+    {
+      "id": "f5",
+      "type": "favor",
+      "dir": "out",
+      "counted": true,
+      "amount": 8800,
+      "categoryId": "c-favor-out",
+      "fromList": [
+        {
+          "accountId": "a-wx",
+          "amount": 5000
+        },
+        {
+          "accountId": "a-cash",
+          "amount": 3800
+        }
+      ],
+      "toList": [
+        {
+          "accountId": "a-zhang",
+          "amount": 8800
+        }
+      ],
+      "date": "2026-11-12",
+      "note": "凑份子",
+      "createdAt": 10
+    },
+    {
+      "id": "n4",
+      "type": "normal",
+      "amount": 6600,
+      "direction": "out",
+      "payments": [
+        {
+          "accountId": "a-cash",
+          "amount": 6600
+        }
+      ],
+      "categoryId": "c-cloth",
+      "date": "2026-10-20",
+      "note": "袜子",
+      "createdAt": 11
+    },
+    {
+      "id": "n5",
+      "type": "normal",
+      "amount": 120000,
+      "direction": "out",
+      "payments": [
+        {
+          "accountId": "a-bank",
+          "amount": 120000
+        }
+      ],
+      "categoryId": "c-home",
+      "date": "2026-10-21",
+      "note": "房租",
+      "createdAt": 12
+    }
+  ]
+}

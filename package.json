@@ -5,7 +5,13 @@
   "description": "个人记账 App（自用）",
   "scripts": {
     "sync": "cap sync android",
-    "build:apk": "cap sync android && cd android && gradlew.bat assembleDebug"
+    "build:apk": "cap sync android && cd android && gradlew.bat assembleDebug",
+    "golden:make": "node tests/golden/make-dataset.mjs",
+    "golden:capture": "node tests/golden/capture.mjs --data tests/golden/dataset-synthetic.json --out tests/golden/golden-synthetic.json",
+    "golden:check": "node tests/golden/check.mjs --data tests/golden/dataset-synthetic.json --golden tests/golden/golden-synthetic.json"
+  },
+  "devDependencies": {
+    "jsdom": "^31.0.1"
   },
   "dependencies": {
     "@capacitor/android": "^8.6.3",
