@@ -931,8 +931,15 @@
 
   // ---------- 读写数据 ----------
 
-  /** 读数据：直接给内存里的账本（深拷贝，避免外面改到共享对象） */
+  // 重画界面期间共用的一份快照。渲染里会调 loadData() 几十次，
+  // 每次都深拷贝整本账太亏（3000 笔时一次 6ms）。所以 render() 开头拍一份，
+  // 渲染完就扔掉；渲染之外的调用（改数据、保存）照旧拿独立副本，语义不变。
+  let renderSnapshot = null;
+
+  /** 读数据：给内存里的账本（深拷贝，避免外面改到共享对象） */
   function loadData() {
+    if (renderSnapshot) return renderSnapshot;
+
     if (memoryData) return JSON.parse(JSON.stringify(memoryData));
 
     // 正常流程 boot 之后才会调用；万一没有，就给一份空的
@@ -1315,19 +1322,27 @@
     // 首页把分类和流水拼在一页，重画时别把人家的滚动位置弄丢
     const keepScroll = listEl.scrollTop;
 
-    listEl.innerHTML = '';
+    // 整页重画期间，所有 loadData() 共用内存里这一份（渲染只读，不许改它），
+    // 渲染完立刻解除。所以渲染里不再克隆整本账。
+    renderSnapshot = memoryData;
 
-    if (currentTab === 'home') {
-      renderHome();
-    } else if (currentTab === 'accounts') {
-      renderAccounts();
-    } else if (currentTab === 'stats') {
-      renderStats();
-    } else {
-      renderSystem();
+    try {
+      listEl.innerHTML = '';
+
+      if (currentTab === 'home') {
+        renderHome();
+      } else if (currentTab === 'accounts') {
+        renderAccounts();
+      } else if (currentTab === 'stats') {
+        renderStats();
+      } else {
+        renderSystem();
+      }
+
+      listEl.scrollTop = keepScroll;
+    } finally {
+      renderSnapshot = null;
     }
-
-    listEl.scrollTop = keepScroll;
   }
 
   /**
@@ -4636,8 +4651,9 @@
   buildKeypad();
 
   (async function boot() {
-    // 先探测开发服务器的数据接口（只有跑 tools/dev-server.mjs 时才有）
-    apiMode = await probeApi();
+    // 先探测开发服务器的数据接口（只有跑 tools/dev-server.mjs 时才有）。
+    // App 里压根没有这个接口，还要等一次注定失败的请求，所以有文件插件时直接跳过。
+    apiMode = !filePlugin() && await probeApi();
 
     // 地址带 #reset 打开：清空重来，不读旧数据
     if (wantReset) {
@@ -4674,12 +4690,16 @@
     if (!Array.isArray(memoryData.categories)) memoryData.categories = defaultCategories();
     if (!Array.isArray(memoryData.txns)) memoryData.txns = [];
 
+    // 迁移前留个字符串指纹，迁移完比一下：没变化就不必回写整本账
+    const beforeMigrate = JSON.stringify(memoryData);
+
     migrate(memoryData);
     normalize(memoryData);  // 老形态的流水一次性搬成现在这一种
 
-    // 落一次盘：把迁移结果写回去
-    if (apiMode) persistToApi(memoryData);
-    else persistToFile(memoryData);
+    if (JSON.stringify(memoryData) !== beforeMigrate) {
+      if (apiMode) persistToApi(memoryData);
+      else persistToFile(memoryData);
+    }
 
     render();
   })();
