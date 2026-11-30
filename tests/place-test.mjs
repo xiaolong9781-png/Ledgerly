@@ -27,7 +27,8 @@ const dom = new JSDOM(html, {
     window.localStorage.setItem('ledgerly.v1', JSON.stringify(dataset));
     window.alert = () => {};
     window.confirm = () => true;
-    window.prompt = () => '公司楼下';
+    window.__prompts = [];
+    window.prompt = () => (window.__prompts.length ? window.__prompts.shift() : null);
     // 假定位：固定坐标
     Object.defineProperty(window.navigator, 'geolocation', {
       configurable: true,
@@ -92,6 +93,31 @@ window.eval("document.querySelector('.sys-row span').parentElement.click()");
 await wait(80);
 const after = q('loadData().settings.location');
 check(before === 'auto' && after === 'off', '系统页的定位开关能关掉', before + ' → ' + after);
+
+// 6. 手填新建（补记用：只给名字，不带坐标）
+window.eval("openPlacePicker('sheet'); window.__prompts = ['沃尔玛超市']; document.getElementById('place-new').click();");
+await wait(80);
+const afterNew = q('loadData().places');
+const market = afterNew.find(p => p.name === '沃尔玛超市');
+check(!!market, '手填新建出了一个地点', JSON.stringify(afterNew.map(p => p.name)));
+check(market && market.lat === null, '手填的地点没有坐标（补记不会把当前位置算进去）', market && market.lat);
+check(window.eval("document.getElementById('entry-place').textContent").includes('沃尔玛超市'),
+  '按钮显示新地点', window.eval("document.getElementById('entry-place').textContent"));
+
+// 7. 改名 + 备注
+window.eval("openPlacePicker('sheet'); window.__prompts = ['超市', '市中心店']; document.getElementById('place-rename').click();");
+await wait(80);
+const renamed = q('loadData().places').find(p => p.id === 'p-none' || p.name === '超市');
+check(renamed && renamed.name === '超市' && renamed.detail === '市中心店',
+  '改名和备注都生效', JSON.stringify(renamed && { name: renamed.name, detail: renamed.detail }));
+
+// 8. 把没坐标的地点绑定到当前位置
+window.eval("openPlacePicker('sheet');");
+await wait(40);
+window.eval("document.getElementById('place-bind').click();");
+await wait(150);
+const bound = q('loadData().places').find(p => p.name === '超市');
+check(bound && bound.lat === 30.5, '绑定后有了坐标', bound && bound.lat);
 
 console.log('');
 console.log(failed === 0 ? '全部通过' : failed + ' 项没过');

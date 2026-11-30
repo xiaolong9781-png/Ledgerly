@@ -226,6 +226,11 @@
       max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
     }
     .place-btn.has-place { color: var(--accent); border-color: rgba(10, 132, 255, .35); background: rgba(10, 132, 255, .06); }
+    .place-actions { display: flex; gap: 6px; margin-bottom: 8px; }
+    .place-actions button {
+      flex: 1; padding: 8px 6px; font-size: 13px; border-radius: 8px;
+      border: 1px solid var(--line); background: #fafafa; color: var(--text);
+    }
     #place .picker-row { font-size: 14px; }
     .favor-count-line {
       display: flex; align-items: center; gap: 6px;
@@ -792,6 +797,11 @@
     <h2>位置</h2>
     <p class="txn-cat-line" id="place-tip">记「这笔钱花在哪」，不是记账时你在哪。可以不填。</p>
     <div class="picker-body" id="place-body"></div>
+    <div class="place-actions">
+      <button id="place-new">✏️ 手填新建</button>
+      <button id="place-rename">改名</button>
+      <button id="place-bind" hidden>📍 绑定当前位置</button>
+    </div>
     <div class="actions">
       <button id="place-current">📍 用当前位置新建</button>
       <button id="place-clear">不记录</button>
@@ -3856,11 +3866,16 @@
     if (places.length === 0) {
       const tip = document.createElement('div');
       tip.className = 'empty-tip';
-      tip.textContent = '还没有地点。可以点下面「用当前位置新建」，或者直接关掉不记。';
+      tip.textContent = '还没有地点。补记时用「✏️ 手填新建」写个名字就行（不用坐标）；人在现场就用「📍 用当前位置新建」。';
       body.appendChild(tip);
     }
 
     const current = placeStateOf(target);
+    const currentPlace = places.find(p => p.id === current);
+
+    // 选中的地点还没有坐标时，才显示「绑定当前位置」
+    document.getElementById('place-bind').hidden =
+      !(currentPlace && typeof currentPlace.lat !== 'number');
 
     for (const p of places) {
       const row = document.createElement('div');
@@ -3875,6 +3890,69 @@
     }
 
     document.getElementById('place').showModal();
+  }
+
+  /** 手填新建：补记时用——只给名字，不带坐标 */
+  function createPlaceByName() {
+    const data = loadData();
+    const typed = prompt('地点名字（比如「沃尔玛超市」「公司楼下」）', '');
+    if (typed === null) return;
+
+    const name = String(typed).trim();
+    if (!name) { alert('名字不能是空的'); return; }
+
+    const p = newPlace(data, name, null, null);
+    saveData(data);
+
+    setPlaceOf(placeTarget, p.id);
+    document.getElementById('place').close();
+    renderPlaceBtns();
+  }
+
+  /** 改名字 / 改备注：地点是独立表，改名不会动历史流水 */
+  function renameSelectedPlace() {
+    const id = placeStateOf(placeTarget);
+    if (!id) { alert('先在列表里选一个地点，再改名'); return; }
+
+    const data = loadData();
+    const p = (data.places || []).find(x => x.id === id);
+    if (!p) return;
+
+    const name = prompt('名字', p.name);
+    if (name === null) return;
+
+    const detail = prompt('备注（可空，比如「公司楼下」）', p.detail || '');
+    if (detail === null) return;
+
+    p.name = String(name).trim() || p.name;
+    p.detail = String(detail).trim();
+    saveData(data);
+
+    renderPlaceBtns();
+    document.getElementById('place').close();
+    openPlacePicker(placeTarget);
+  }
+
+  /** 把一个还没有坐标的地点，绑定到当前位置 */
+  async function bindSelectedPlaceToHere() {
+    const id = placeStateOf(placeTarget);
+    const data = loadData();
+    const p = (data.places || []).find(x => x.id === id);
+    if (!p) return;
+
+    const pos = await currentPosition();
+    if (!pos) { alert('取不到位置：浏览器可能没给定位权限'); return; }
+    if (!confirm('把当前位置绑定到「' + placeLabel(p) + '」？\n以后到这附近记账会自动用它。')) return;
+
+    const fresh = loadData();
+    const target = (fresh.places || []).find(x => x.id === id);
+    target.lat = pos.lat;
+    target.lng = pos.lng;
+    target.acc = pos.acc;
+    saveData(fresh);
+
+    document.getElementById('place').close();
+    renderPlaceBtns();
   }
 
   /** 用当前位置新建（或复用附近已有的） */
@@ -3957,6 +4035,9 @@
     renderPlaceBtns();
   });
   document.getElementById('place-current').addEventListener('click', useCurrentPlace);
+  document.getElementById('place-new').addEventListener('click', createPlaceByName);
+  document.getElementById('place-rename').addEventListener('click', renameSelectedPlace);
+  document.getElementById('place-bind').addEventListener('click', bindSelectedPlaceToHere);
 
   // ---------- 选「谁送的」（他人账户） ----------
 
