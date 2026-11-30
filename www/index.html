@@ -1075,13 +1075,13 @@
    * 为什么要有这一步：Android 更新应用时，WebView 的 localStorage 可能被整个重建，
    * 光靠 localStorage 会丢数据；私有目录里的文件不会因为清缓存丢，只有卸载 App 才丢。
    */
-  async function persistToFile(data) {
+  async function persistToFile(data, fileName) {
     const fs = filePlugin();
     if (!fs) return;
 
     try {
       await fs.writeFile({
-        path: DATA_FILE,
+        path: fileName || DATA_FILE,
         data: JSON.stringify(data),
         directory: 'DATA',
         encoding: 'utf8'
@@ -4758,6 +4758,12 @@
 
     // 迁移前留个字符串指纹，迁移完比一下：没变化就不必回写整本账
     const beforeMigrate = JSON.stringify(memoryData);
+
+    // v1 → v2（换成 postings）是单向的：旧版本读不了新格式。
+    // 所以第一次迁移前，先把原始数据原样另存一份，万一新版有问题还能拿回来。
+    if (memoryData.version !== 2 && Array.isArray(memoryData.txns) && memoryData.txns.length > 0) {
+      persistToFile(memoryData, 'ledgerly-data-v1-backup.json');
+    }
 
     migrate(memoryData);
     normalize(memoryData);  // 老形态的流水一次性搬成现在这一种
