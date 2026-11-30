@@ -217,6 +217,16 @@
     }
     .favor-add { padding: 4px 10px; font-size: 13px; border-radius: 7px; }
     .favor-row .split-del { padding: 0 6px; font-size: 16px; }
+
+    /* 面板里那个小地址按钮：平时自动填好，点进去能改 */
+    .place-row { display: flex; margin-bottom: 6px; }
+    .place-btn {
+      padding: 6px 10px; font-size: 13px; border-radius: 8px;
+      border: 1px solid var(--line); background: #fafafa; color: var(--sub);
+      max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    }
+    .place-btn.has-place { color: var(--accent); border-color: rgba(10, 132, 255, .35); background: rgba(10, 132, 255, .06); }
+    #place .picker-row { font-size: 14px; }
     .favor-count-line {
       display: flex; align-items: center; gap: 6px;
       font-size: 14px; margin: 8px 0 6px;
@@ -603,6 +613,10 @@
       <input type="text" id="entry-note" placeholder="备注（可选）" autocomplete="off">
     </div>
 
+    <div class="place-row">
+      <button type="button" id="entry-place" class="place-btn">📍 位置</button>
+    </div>
+
     <div class="calc-display">
       <div id="calc-expr">0</div>
       <div id="calc-result"></div>
@@ -670,6 +684,10 @@
     <div class="entry-meta">
       <input id="favor-date" type="date">
       <input id="favor-note" type="text" placeholder="备注（可选）" autocomplete="off">
+    </div>
+
+    <div class="place-row">
+      <button type="button" id="favor-place" class="place-btn">📍 位置</button>
     </div>
 
     <div class="calc-display favor-display">
@@ -746,6 +764,10 @@
 
     <button id="txn-giver" type="button" class="entry-account" hidden>谁送的：未指定</button>
 
+    <div class="place-row">
+      <button type="button" id="edit-place" class="place-btn">📍 位置</button>
+    </div>
+
     <label id="txn-count-wrap" style="display:flex;align-items:center;gap:8px;margin-bottom:10px;" hidden>
       <input id="txn-count" type="checkbox" style="width:auto;margin:0;">
       计入我的流水（取消就只留记录，谁的钱都不动）
@@ -763,6 +785,18 @@
       <button id="txn-save" class="primary">保存</button>
     </div>
     <button id="txn-delete" class="danger">删除这笔</button>
+  </dialog>
+
+  <!-- 选择 / 新建地点 -->
+  <dialog id="place">
+    <h2>位置</h2>
+    <p class="txn-cat-line" id="place-tip">记「这笔钱花在哪」，不是记账时你在哪。可以不填。</p>
+    <div class="picker-body" id="place-body"></div>
+    <div class="actions">
+      <button id="place-current">📍 用当前位置新建</button>
+      <button id="place-clear">不记录</button>
+      <button id="place-close">关闭</button>
+    </div>
   </dialog>
 
   <!-- 导入方式选择 -->
@@ -1131,7 +1165,7 @@
   }
 
   function emptyData() {
-    return { version: 1, accounts: [], categories: defaultCategories(), txns: [] };
+    return { version: 2, accounts: [], categories: defaultCategories(), txns: [], places: [], settings: { location: 'off' } };
   }
 
   function uid() {
@@ -1238,6 +1272,204 @@
     return delta < 0 ? { out: -delta, in: 0 } : { out: 0, in: delta };
   }
 
+  // ---------- 统计查询：pivot（图表只是它的渲染器） ----------
+
+  const KIND_LABEL = {
+    expense: '支出', income: '收入', transfer: '转账',
+    adjust: '校准', favor: '人情往来', gift: '收到东西'
+  };
+
+  /** 分类在第 N 层（1 = 一级）的祖先；不够深就返回最上面那层 */
+  function categoryAtLevel(data, nodeId, level) {
+    const chain = [];
+    let cur = data.categories.find(c => c.id === nodeId);
+    while (cur) {
+      chain.unshift(cur);
+      cur = cur.parentId ? data.categories.find(c => c.id === cur.parentId) : null;
+    }
+    if (chain.length === 0) return null;
+    return chain[Math.min(Math.max(level, 1) - 1, chain.length - 1)];
+  }
+
+  function dateInRange(t, from, to) {
+    const d = String(t.date || '');
+    if (!d) return false;
+    if (from && d < from) return false;
+    if (to && d > to) return false;
+    return true;
+  }
+
+  /** 「几点」这个维度现在做不到：流水只存了日期，没有时分 */
+  function newerPlaceLabel(data, id) {
+    if (!id || id === 'none') return '未记录地点';
+    const p = data.places.find(x => x.id === id);
+    return p ? (p.detail || p.name) : '已删除地点';
+  }
+
+  function labelOfDim(data, dim, key) {
+    if (dim === 'place') return newerPlaceLabel(data, key);
+    if (dim === 'category') {
+      if (key === 'none') return '未分类';
+      const c = data.categories.find(x => x.id === key);
+      return c ? c.name : '已删除分类';
+    }
+    if (dim === 'kind') return KIND_LABEL[key] || key;
+    if (dim === 'account') {
+      const a = data.accounts.find(x => x.id === key);
+      return a ? a.name : '已删除账户';
+    }
+    if (dim === 'weekDay') return ['周日', '周一', '周二', '周三', '周四', '周五', '周六'][Number(key)] || key;
+    return key;
+  }
+
+  function keyOfDim(data, dim, t, level) {
+    switch (dim) {
+      case 'day': return String(t.date || '');
+      case 'month': return String(t.date || '').slice(0, 7);
+      case 'weekDay': {
+        const d = new Date(String(t.date || '') + 'T00:00:00');
+        return String(Number.isNaN(d.getTime()) ? 0 : d.getDay());
+      }
+      case 'category': {
+        const c = categoryAtLevel(data, t.categoryId, level);
+        return c ? c.id : 'none';
+      }
+      case 'place': return t.placeId || 'none';
+      case 'kind': return t.kind || 'none';
+      case 'account': return null;             // 按分录拆，见下面
+      default: return 'all';
+    }
+  }
+
+  /**
+   * 通用统计查询。一次出「一个维度（或两个维度的交叉）× 金额」的表。
+   *
+   * @param {object} q
+   *   dim      'day' | 'month' | 'weekDay' | 'category' | 'account' | 'place' | 'kind'
+   *   level    分类层级，1 = 一级（只有 dim/dim2 = 'category' 时用），默认 2
+   *   dim2     第二维度（可选），填了就出交叉表
+   *   metric   'out' 支出 | 'in' 收入 | 'net' 净额 | 'count' 笔数
+   *   from,to  'YYYY-MM-DD'（含两端），可选
+   *   filter   { accountId?, categoryId?, placeId? }
+   * @returns {{ rows: Array<{key1,label1,key2,label2,value}>, total: number }}
+   */
+  function pivot(q) {
+    const data = loadData();
+    const dim = q.dim || 'month';
+    const dim2 = q.dim2 || null;
+    const metric = q.metric || 'out';
+    const level = q.level || 2;
+    const filter = q.filter || {};
+    const mineSet = myIds(data);
+
+    const map = new Map();
+
+    const bump = (k1, k2, value) => {
+      const key = k1 + '\u0001' + (k2 || '');
+      const row = map.get(key) || {
+        key1: k1, label1: labelOfDim(data, dim, k1),
+        key2: k2 || '', label2: dim2 ? labelOfDim(data, dim2, k2) : '',
+        value: 0
+      };
+      row.value += value;
+      map.set(key, row);
+    };
+
+    for (const t of data.txns) {
+      if (!dateInRange(t, q.from, q.to)) continue;
+      if (filter.placeId && (t.placeId || 'none') !== filter.placeId) continue;
+      if (filter.accountId && !txnUsesAccount(t, filter.accountId)) continue;
+      if (filter.categoryId && !(t.categoryId && isUnder(data, t.categoryId, filter.categoryId))) continue;
+
+      const eff = txnEffect(t, mineSet);
+      const counted = eff.out || eff.in;
+
+      if (metric === 'count') {
+        if (!counted) continue;
+        bump(keyOfDim(data, dim, t, level), dim2 ? keyOfDim(data, dim2, t, level) : '', 1);
+        continue;
+      }
+
+      if (dim === 'account') {
+        // 按账户拆，只算「我的账户」的收支（转进转出、校准没有分类，天然不进）
+        if (!t.categoryId) continue;
+        for (const p of effectivePostings(t)) {
+          if (!mineSet.has(p.accountId)) continue;
+          let v = 0;
+          if (metric === 'in') v = p.delta > 0 ? p.delta : 0;
+          else if (metric === 'out') v = p.delta < 0 ? -p.delta : 0;
+          else v = p.delta;
+          if (!v) continue;
+          const k2 = dim2 ? keyOfDim(data, dim2, t, level) : '';
+          bump(p.accountId, k2, v);
+        }
+        continue;
+      }
+
+      const v = metric === 'in' ? eff.in : metric === 'out' ? eff.out : (eff.in - eff.out);
+      if (!v) continue;
+      bump(keyOfDim(data, dim, t, level), dim2 ? keyOfDim(data, dim2, t, level) : '', v);
+    }
+
+    const rows = [...map.values()].sort((a, b) => b.value - a.value);
+    return { rows, total: rows.reduce((s, r) => s + r.value, 0) };
+  }
+
+  /** Q4：单笔明细（散点、直方、明细表用） */
+  function txnRows(q) {
+    const data = loadData();
+    const mineSet = myIds(data);
+    const filter = (q && q.filter) || {};
+
+    return data.txns
+      .filter(t => dateInRange(t, q && q.from, q && q.to))
+      .filter(t => !filter.placeId || (t.placeId || 'none') === filter.placeId)
+      .filter(t => !filter.accountId || txnUsesAccount(t, filter.accountId))
+      .filter(t => !filter.categoryId || (t.categoryId && isUnder(data, t.categoryId, filter.categoryId)))
+      .map(t => {
+        const eff = txnEffect(t, mineSet);
+        return {
+          id: t.id,
+          date: t.date || '',
+          kind: t.kind,
+          out: eff.out,
+          in: eff.in,
+          net: eff.in - eff.out,
+          categoryId: t.categoryId || null,
+          placeId: t.placeId || null,
+          accounts: allPostings(t).map(p => p.accountId),
+          note: t.note || ''
+        };
+      })
+      .sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
+  }
+
+  /** Q5：地点坐标 + 金额（地图类图表用） */
+  function placePoints(q) {
+    const data = loadData();
+    const mineSet = myIds(data);
+    const byPlace = new Map();
+
+    for (const t of data.txns) {
+      if (!t.placeId || !dateInRange(t, q && q.from, q && q.to)) continue;
+      const eff = txnEffect(t, mineSet);
+      const row = byPlace.get(t.placeId) || { placeId: t.placeId, spend: 0, income: 0, count: 0 };
+      row.spend += eff.out;
+      row.income += eff.in;
+      row.count += 1;
+      byPlace.set(t.placeId, row);
+    }
+
+    return [...byPlace.values()].map(r => {
+      const p = data.places.find(x => x.id === r.placeId);
+      return {
+        ...r,
+        name: p ? (p.detail || p.name) : '已删除地点',
+        lat: p ? p.lat : null,
+        lng: p ? p.lng : null
+      };
+    }).sort((a, b) => b.spend - a.spend);
+  }
   /** 把「谁付多少 → 谁收多少」拼成配平的分录 */
   function postingsFromSplit(payers, receivers) {
     const list = [];
@@ -1349,8 +1581,96 @@
       }
     }
 
+    // 地点与设置：老账本里没有这两个字段，补上默认值
+    if (!Array.isArray(data.places)) data.places = [];
+    if (!data.settings || typeof data.settings !== 'object') data.settings = {};
+    if (data.settings.location !== 'auto') data.settings.location = 'off';
+
     data.version = 2;
     return data;
+  }
+
+  // ---------- 地点（记「钱花在哪」） ----------
+
+  const PLACE_RADIUS = 150;   // 命中半径，米
+
+  function placeLabel(p) {
+    return p ? (p.detail || p.name) : '';
+  }
+
+  function distanceMeters(lat1, lng1, lat2, lng2) {
+    const R = 6371000;
+    const rad = (x) => (x * Math.PI) / 180;
+    const dLat = rad(lat2 - lat1);
+    const dLng = rad(lng2 - lng1);
+    const a = Math.sin(dLat / 2) ** 2
+      + Math.cos(rad(lat1)) * Math.cos(rad(lat2)) * Math.sin(dLng / 2) ** 2;
+    return 2 * R * Math.asin(Math.sqrt(a));
+  }
+
+  /** 附近已经命名的地点（优先最近的） */
+  function nearestPlace(data, lat, lng) {
+    let best = null;
+    let bestD = Infinity;
+    for (const p of data.places || []) {
+      if (typeof p.lat !== 'number' || typeof p.lng !== 'number') continue;
+      const d = distanceMeters(lat, lng, p.lat, p.lng);
+      if (d <= (p.radius || PLACE_RADIUS) && d < bestD) { best = p; bestD = d; }
+    }
+    return best;
+  }
+
+  /** 新建一个地点；没坐标也能建（补记用） */
+  function newPlace(data, name, lat, lng, acc) {
+    const p = {
+      id: uid(),
+      name: name || ('地点 ' + ((data.places || []).length + 1)),
+      detail: '',
+      lat: typeof lat === 'number' ? lat : null,
+      lng: typeof lng === 'number' ? lng : null,
+      radius: PLACE_RADIUS,
+      coord: 'wgs84',
+      acc: acc || null,
+      usedCount: 0,
+      createdAt: Date.now()
+    };
+    if (!Array.isArray(data.places)) data.places = [];
+    data.places.push(p);
+    return p;
+  }
+
+  /** 取当前位置；拿不到就返回 null（不弹错、不挡记账） */
+  function currentPosition() {
+    return new Promise((resolve) => {
+      if (!navigator || !navigator.geolocation) return resolve(null);
+
+      let settled = false;
+      const finish = (v) => { if (!settled) { settled = true; clearTimeout(timer); resolve(v); } };
+      const timer = setTimeout(() => finish(null), 8000);
+
+      try {
+        navigator.geolocation.getCurrentPosition(
+          (pos) => finish({
+            lat: pos.coords.latitude,
+            lng: pos.coords.longitude,
+            acc: Math.round(pos.coords.accuracy || 0)
+          }),
+          () => finish(null),
+          { enableHighAccuracy: true, timeout: 7000, maximumAge: 30000 }
+        );
+      } catch (err) {
+        finish(null);
+      }
+    });
+  }
+
+  /** 面板上那个小按钮显示什么 */
+  function renderPlaceBtn(btn, data, placeId, geoPending) {
+    if (!btn) return;
+    const p = (data.places || []).find(x => x.id === placeId);
+    if (p) btn.textContent = '📍 ' + placeLabel(p);
+    else if (geoPending) btn.textContent = '📍 定位中…';
+    else btn.textContent = '📍 位置';
   }
 
   // ---------- 通用界面状态 ----------
@@ -1659,6 +1979,13 @@
 
     favorTarget = document.querySelector('#favor-from-list .favor-amount');
     document.getElementById('favor-expr').textContent = '0';
+
+    // 地点：改已有的一笔时用它原来的；新记一笔时清空并按设置自动定位
+    favorPlaceId = txn ? (txn.placeId || null) : null;
+    pendingRecordGeo = null;
+    renderPlaceBtns();
+    if (!txn) autoLocatePlace('favor');
+
     document.getElementById('favor').showModal();
   }
 
@@ -1780,6 +2107,9 @@
         t.amount = total;
         t.date = document.getElementById('favor-date').value || todayStr();
         t.note = document.getElementById('favor-note').value.trim();
+        if (favorPlaceId) t.placeId = favorPlaceId;
+        else delete t.placeId;
+        if (pendingRecordGeo) t.recordGeo = pendingRecordGeo;
       }
       editingFavorId = null;
       favorActive = false;
@@ -1794,7 +2124,7 @@
     const mineSet = myIds(data);
     const counterparty = [...otherSide].find(p => !mineSet.has(p.accountId));
 
-    data.txns.push({
+    const favTxn = {
       id: uid(),
       kind: 'favor',
       counted: document.getElementById('favor-count').checked,
@@ -1805,7 +2135,11 @@
       date: document.getElementById('favor-date').value || todayStr(),
       note: document.getElementById('favor-note').value.trim(),
       createdAt: Date.now()
-    });
+    };
+    if (favorPlaceId) favTxn.placeId = favorPlaceId;
+    if (pendingRecordGeo) favTxn.recordGeo = pendingRecordGeo;
+    data.txns.push(favTxn);
+    bumpPlaceUsage(data, favorPlaceId);
 
     favorActive = false;
     saveData(data);
@@ -2263,6 +2597,28 @@
         danger: true
       }
     ];
+
+    // 定位开关：控制「打开记账面板时要不要自动抓位置」。抓到的名字仍可以随时改。
+    const sysData = loadData();
+    const locOn = sysData.settings.location === 'auto';
+    const locRow = document.createElement('div');
+    locRow.className = 'item sys-row';
+    locRow.innerHTML = '<span>记账时自动记录位置</span><b></b>';
+    locRow.querySelector('b').textContent = locOn ? '已打开' : '已关闭';
+    locRow.addEventListener('click', () => {
+      const d = loadData();
+      d.settings.location = d.settings.location === 'auto' ? 'off' : 'auto';
+      saveData(d);
+      render();
+    });
+    listEl.appendChild(locRow);
+
+    const locTip = document.createElement('div');
+    locTip.className = 'tree-hint';
+    locTip.textContent = locOn
+      ? '每笔记账会取一次位置，附近有命名过的地点就自动填上；取不到就留空，不影响记账。'
+      : '关着。记账面板里那个「📍 位置」按钮仍然可以手动点一次。';
+    listEl.appendChild(locTip);
 
     for (const r of rows) {
       const row = document.createElement('div');
@@ -3360,6 +3716,12 @@
     entryGiverId = null;
     entryFlow = 'item';
 
+    // 地点：先清空，开了自动定位就在后台取一次（不挡记账）
+    sheetPlaceId = null;
+    pendingRecordGeo = null;
+    renderPlaceBtns();
+    autoLocatePlace('sheet');
+
     renderSheet();
     sheetEl.classList.add('on');
   }
@@ -3393,7 +3755,7 @@
 
       const isGiftFlow = !moneyFlow;
 
-      data.txns.push({
+      const txn = {
         id: uid(),
         kind: isGiftFlow ? 'gift' : 'favor',
         counted: !isGiftFlow,
@@ -3408,7 +3770,10 @@
         date: dateVal,
         note: noteVal,
         createdAt: Date.now()
-      });
+      };
+      attachPlace(txn);
+      data.txns.push(txn);
+      bumpPlaceUsage(data, sheetPlaceId);
 
       saveData(data);
       closeSheet();
@@ -3423,7 +3788,7 @@
       delta: isIncome ? p.amount : -p.amount
     }));
 
-    data.txns.push({
+    const txn = {
       id: uid(),
       kind: isIncome ? 'income' : 'expense',
       amount: cents,
@@ -3432,12 +3797,166 @@
       date: dateVal,
       note: noteVal,
       createdAt: Date.now()
-    });
+    };
+    attachPlace(txn);
+    data.txns.push(txn);
+    bumpPlaceUsage(data, sheetPlaceId);
 
     saveData(data);
     closeSheet();
     render();
   }
+
+  // ---------- 地点的界面 ----------
+
+  let sheetPlaceId = null;   // 记一笔面板选的地点
+  let favorPlaceId = null;   // 人情往来面板选的地点
+  let editPlaceId = null;    // 编辑弹窗里的地点
+  let placeTarget = 'sheet'; // 当前在给哪个面板选地点
+  let pendingRecordGeo = null; // 本次打开面板时手机所在位置（只留档，不参与统计）
+
+  function placeStateOf(target) {
+    if (target === 'favor') return favorPlaceId;
+    if (target === 'edit') return editPlaceId;
+    return sheetPlaceId;
+  }
+
+  function setPlaceOf(target, id) {
+    if (target === 'favor') favorPlaceId = id;
+    else if (target === 'edit') editPlaceId = id;
+    else sheetPlaceId = id;
+  }
+
+  function renderPlaceBtns() {
+    const data = loadData();
+    const pairs = [
+      ['entry-place', sheetPlaceId],
+      ['favor-place', favorPlaceId],
+      ['edit-place', editPlaceId]
+    ];
+    for (const [id, placeId] of pairs) {
+      const btn = document.getElementById(id);
+      if (!btn) continue;
+      const p = (data.places || []).find(x => x.id === placeId);
+      btn.textContent = p ? '📍 ' + placeLabel(p) : '📍 位置';
+      btn.classList.toggle('has-place', !!p);
+    }
+  }
+
+  /** 打开地点选择器：历史地点 / 用当前位置新建 / 不记录 */
+  function openPlacePicker(target) {
+    placeTarget = target;
+    const data = loadData();
+    const body = document.getElementById('place-body');
+    body.innerHTML = '';
+
+    const places = [...(data.places || [])].sort((a, b) =>
+      (b.usedCount || 0) - (a.usedCount || 0) || String(a.name).localeCompare(String(b.name)));
+
+    if (places.length === 0) {
+      const tip = document.createElement('div');
+      tip.className = 'empty-tip';
+      tip.textContent = '还没有地点。可以点下面「用当前位置新建」，或者直接关掉不记。';
+      body.appendChild(tip);
+    }
+
+    const current = placeStateOf(target);
+
+    for (const p of places) {
+      const row = document.createElement('div');
+      row.className = 'picker-row' + (p.id === current ? ' sel' : '');
+      row.textContent = placeLabel(p) + (typeof p.lat === 'number' ? '' : '（无坐标）');
+      row.addEventListener('click', () => {
+        setPlaceOf(placeTarget, p.id);
+        document.getElementById('place').close();
+        renderPlaceBtns();
+      });
+      body.appendChild(row);
+    }
+
+    document.getElementById('place').showModal();
+  }
+
+  /** 用当前位置新建（或复用附近已有的） */
+  async function useCurrentPlace() {
+    const pos = await currentPosition();
+    if (!pos) {
+      alert('取不到位置。\n可能是浏览器没给定位权限，或者设备没有定位能力。\n可以直接在下面列表里选一个已有地点。');
+      return;
+    }
+
+    pendingRecordGeo = pos;
+
+    const data = loadData();
+    const near = nearestPlace(data, pos.lat, pos.lng);
+    if (near && confirm('附近已经是「' + placeLabel(near) + '」，就用这个地点吗？\n（点取消可以另起一个）')) {
+      setPlaceOf(placeTarget, near.id);
+      document.getElementById('place').close();
+      renderPlaceBtns();
+      return;
+    }
+
+    const typed = prompt('给这个地方起个名字（以后会自动沿用）', '地点 ' + ((data.places || []).length + 1));
+    if (typed === null) return;
+
+    const p = newPlace(data, String(typed).trim(), pos.lat, pos.lng, pos.acc);
+    saveData(data);
+
+    setPlaceOf(placeTarget, p.id);
+    document.getElementById('place').close();
+    renderPlaceBtns();
+  }
+
+  /** 打开面板时若开了自动定位，后台取一次坐标，附近有地点就自动填上 */
+  async function autoLocatePlace(target) {
+    const data = loadData();
+    if (data.settings.location !== 'auto') return;
+
+    const btn = document.getElementById(target === 'favor' ? 'favor-place'
+      : target === 'edit' ? 'edit-place' : 'entry-place');
+    if (btn) btn.textContent = '📍 定位中…';
+
+    const pos = await currentPosition();
+    if (!pos) { renderPlaceBtns(); return; }
+
+    pendingRecordGeo = pos;
+
+    const fresh = loadData();
+    const near = nearestPlace(fresh, pos.lat, pos.lng);
+    if (near) {
+      setPlaceOf(target, near.id);
+      renderPlaceBtns();
+      return;
+    }
+
+    const created = newPlace(fresh, '地点 ' + ((fresh.places || []).length + 1), pos.lat, pos.lng, pos.acc);
+    saveData(fresh);
+    setPlaceOf(target, created.id);
+    renderPlaceBtns();
+  }
+
+  /** 保存一笔流水时，把地点和「记账时所在位置」写进去 */
+  function attachPlace(txn) {
+    const id = placeStateOf('sheet');
+    if (id) txn.placeId = id;
+    if (pendingRecordGeo) txn.recordGeo = pendingRecordGeo;
+  }
+
+  function bumpPlaceUsage(data, id) {
+    const p = (data.places || []).find(x => x.id === id);
+    if (p) p.usedCount = (p.usedCount || 0) + 1;
+  }
+
+  for (const [id, target] of [['entry-place', 'sheet'], ['favor-place', 'favor'], ['edit-place', 'edit']]) {
+    document.getElementById(id).addEventListener('click', () => openPlacePicker(target));
+  }
+  document.getElementById('place-close').addEventListener('click', () => document.getElementById('place').close());
+  document.getElementById('place-clear').addEventListener('click', () => {
+    setPlaceOf(placeTarget, null);
+    document.getElementById('place').close();
+    renderPlaceBtns();
+  });
+  document.getElementById('place-current').addEventListener('click', useCurrentPlace);
 
   // ---------- 选「谁送的」（他人账户） ----------
 
@@ -4395,6 +4914,10 @@
     editGiverId = gift ? (t.counterpartyId || null) : null;
     updateEditGiverBtn(data);
 
+    // 地点：沿用这笔原来记的
+    editPlaceId = t.placeId || null;
+    renderPlaceBtns();
+
     // 钱的人情往来：这里也能开关「计入我的流水」（收到东西没有这个开关）
     const isFavor = t.kind === 'favor';
     document.getElementById('txn-count-wrap').hidden = !isFavor;
@@ -4530,6 +5053,7 @@
 
     t.date = document.getElementById('txn-date').value || todayStr();
     t.note = document.getElementById('txn-note').value.trim();
+    if (editPlaceId) t.placeId = editPlaceId; else delete t.placeId;
 
     saveData(data);
     document.getElementById('txn-edit').close();
