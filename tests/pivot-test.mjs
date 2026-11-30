@@ -23,18 +23,15 @@ const dataset = {
     cat('t-favor', '人情往来', null, 'item'),
     cat('c-favor', '送礼', 't-favor')
   ],
-  places: [
-    { id: 'p-a', name: '公司楼下', detail: '便利店', lat: 30.1, lng: 120.1, radius: 150, usedCount: 3 },
-    { id: 'p-b', name: '家', detail: '', lat: 30.2, lng: 120.2, radius: 150, usedCount: 1 }
-  ],
+
   txns: [
-    { id: 't1', kind: 'expense', amount: 2500, categoryId: 'c-food-1', placeId: 'p-a', postings: [{ accountId: 'a-wx', delta: -2500 }], date: '2026-11-02', createdAt: 1 },
-    { id: 't2', kind: 'expense', amount: 10000, categoryId: 'c-food-2', placeId: 'p-b', postings: [{ accountId: 'a-cash', delta: -10000 }], date: '2026-11-03', createdAt: 2 },
+    { id: 't1', kind: 'expense', amount: 2500, categoryId: 'c-food-1', geo: { lat: 30.1, lng: 120.1, acc: 10 }, postings: [{ accountId: 'a-wx', delta: -2500 }], date: '2026-11-02', createdAt: 1 },
+    { id: 't2', kind: 'expense', amount: 10000, categoryId: 'c-food-2', geo: { lat: 30.2, lng: 120.2, acc: 10 }, postings: [{ accountId: 'a-cash', delta: -10000 }], date: '2026-11-03', createdAt: 2 },
     { id: 't3', kind: 'income', amount: 800000, categoryId: 'c-salary', postings: [{ accountId: 'a-wx', delta: 800000 }], date: '2026-11-05', createdAt: 3 },
-    { id: 't4', kind: 'favor', counted: true, amount: 50000, categoryId: 'c-favor', placeId: 'p-a', counterpartyId: 'a-mom', postings: [{ accountId: 'a-wx', delta: -50000 }, { accountId: 'a-mom', delta: 50000 }], date: '2026-11-06', createdAt: 4 },
-    { id: 't5', kind: 'gift', amount: 300000, categoryId: 'c-favor', placeId: 'p-b', counterpartyId: 'a-mom', postings: [], date: '2026-11-07', createdAt: 5 },
+    { id: 't4', kind: 'favor', counted: true, amount: 50000, categoryId: 'c-favor', geo: { lat: 30.1, lng: 120.1, acc: 10 }, counterpartyId: 'a-mom', postings: [{ accountId: 'a-wx', delta: -50000 }, { accountId: 'a-mom', delta: 50000 }], date: '2026-11-06', createdAt: 4 },
+    { id: 't5', kind: 'gift', amount: 300000, categoryId: 'c-favor', geo: { lat: 30.2, lng: 120.2, acc: 10 }, counterpartyId: 'a-mom', postings: [], date: '2026-11-07', createdAt: 5 },
     { id: 't6', kind: 'transfer', amount: 20000, postings: [{ accountId: 'a-wx', delta: -20000 }, { accountId: 'a-cash', delta: 20000 }], date: '2026-11-08', createdAt: 6 },
-    { id: 't7', kind: 'expense', amount: 99900, categoryId: 'c-food', placeId: 'p-a', postings: [{ accountId: 'a-wx', delta: -99900 }], date: '2026-10-09', createdAt: 7 }
+    { id: 't7', kind: 'expense', amount: 99900, categoryId: 'c-food', geo: { lat: 30.1, lng: 120.1, acc: 10 }, postings: [{ accountId: 'a-wx', delta: -99900 }], date: '2026-10-09', createdAt: 7 }
   ]
 };
 
@@ -75,10 +72,10 @@ check(topOut === 12500 && topFavor === 50000,
 
 // 3. 按地点
 const byPlace = q(`pivot({ dim: 'place', metric: 'out', from: '2026-11-01', to: '2026-11-30' }).rows`);
-const pa = byPlace.find(r => r.label1 === '便利店');
-const pb = byPlace.find(r => r.label1 === '家');
-check(pa && pa.value === 52500, '公司楼下（便利店）支出 525 元', pa && pa.value);
-check(pb && pb.value === 10000, '家 支出 100 元', pb && pb.value);
+const pa = byPlace.find(r => r.key1 === '30.1,120.1');
+const pb = byPlace.find(r => r.key1 === '30.2,120.2');
+check(pa && pa.value === 52500, '坐标格 30.1,120.1 支出 525 元', pa && pa.value);
+check(pb && pb.value === 10000, '坐标格 30.2,120.2 支出 100 元', pb && pb.value);
 
 // 4. 未记录地点的归到「未记录地点」
 const noPlace = q(`pivot({ dim: 'place', metric: 'out', from: '2026-11-05', to: '2026-11-05' }).rows`);
@@ -110,7 +107,7 @@ check(cnt.total === 4, '11 月计入收支的有 4 笔（礼物和转账不算�
 
 // 9. 地点坐标
 const points = q(`placePoints({ from: '2026-11-01', to: '2026-11-30' })`);
-check(points.length === 2 && points[0].lat === 30.1, '地点坐标出来了', JSON.stringify(points.map(p => p.name + ':' + p.lat)));
+check(points.length === 2 && Math.abs(points[0].lat - 30.1) < 1e-6, '坐标点出来了', JSON.stringify(points.map(p => p.key + ':' + p.lat)));
 
 // 10. 单笔明细
 const rows = q(`txnRows({ from: '2026-11-01', to: '2026-11-30' })`);

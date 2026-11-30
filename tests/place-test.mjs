@@ -1,4 +1,4 @@
-// 地点流程自测：自动定位建地点、手动选地点、保存时把地点写进流水
+// 位置功能自测：开关打开时记账自动带上当前坐标；没有任何选地点的界面
 import { JSDOM } from 'jsdom';
 import { readFileSync } from 'node:fs';
 
@@ -8,16 +8,12 @@ const dataset = {
   version: 2,
   settings: { location: 'auto' },
   accounts: [
-    { id: 'a-wx', name: '微信', initialBalance: 100000, order: 0, archived: false, kind: 'self' },
-    { id: 'a-mom', name: '老妈', initialBalance: 0, order: 1, archived: false, kind: 'other' }
+    { id: 'a-wx', name: '微信', initialBalance: 100000, order: 0, archived: false, kind: 'self' }
   ],
   categories: [
     { id: 't-out', parentId: null, name: '支出', order: 0, direction: 'out' },
-    { id: 'c-food', parentId: 't-out', name: '食', order: 0 },
-    { id: 't-favor', parentId: null, name: '人情往来', order: 1, direction: 'item' },
-    { id: 'c-gift', parentId: 't-favor', name: '送礼', order: 0 }
+    { id: 'c-food', parentId: 't-out', name: '食', order: 0 }
   ],
-  places: [],
   txns: []
 };
 
@@ -27,9 +23,6 @@ const dom = new JSDOM(html, {
     window.localStorage.setItem('ledgerly.v1', JSON.stringify(dataset));
     window.alert = () => {};
     window.confirm = () => true;
-    window.__prompts = [];
-    window.prompt = () => (window.__prompts.length ? window.__prompts.shift() : null);
-    // 假定位：固定坐标
     Object.defineProperty(window.navigator, 'geolocation', {
       configurable: true,
       value: {
@@ -54,70 +47,45 @@ const q = (expr) => JSON.parse(window.eval(`JSON.stringify(${expr})`));
 
 await wait(400);
 
-// 1. 打开记账面板，自动定位应该建出一个带坐标的地点
+// 1. 界面上不该再有选地点的按钮 / 弹窗
+check(window.eval("document.getElementById('entry-place')") === null, '记账面板没有「位置」按钮');
+check(window.eval("document.getElementById('place')") === null, '没有地点选择弹窗');
+
+// 2. 开着开关记账：自动带上当前坐标
 window.eval("selectedCategoryId = 'c-food'; openSheet();");
-await wait(300);
-
-const places = q('loadData().places');
-check(places.length === 1, '自动定位建了一个地点', JSON.stringify(places.map(p => p.name)));
-check(places[0] && places[0].lat === 30.5, '地点带坐标', places[0] && places[0].lat);
-check(window.eval("document.getElementById('entry-place').textContent").includes('地点 1'),
-  '面板上的按钮显示地点名', window.eval("document.getElementById('entry-place').textContent"));
-
-// 2. 保存这一笔，地点和「记账时位置」都要写进去
+await wait(250);
 window.eval("document.querySelector('#entry-rows .favor-amount').value = '12.50'; saveSheet();");
-await wait(120);
+await wait(150);
 
-const saved = q('loadData().txns')[0];
-check(saved && saved.placeId === places[0].id, '流水记住了地点', saved && saved.placeId);
-check(saved && saved.recordGeo && saved.recordGeo.lat === 30.5, '流水留了记账时坐标', JSON.stringify(saved && saved.recordGeo));
-check(q('loadData().places')[0].usedCount === 1, '地点使用次数 +1', q('loadData().places')[0].usedCount);
+let txn = q('loadData().txns')[0];
+check(!!txn && !!txn.geo, '流水自动带上坐标', JSON.stringify(txn && txn.geo));
+check(txn && txn.geo.lat === 30.5 && txn.geo.lng === 120.5, '坐标就是当前位置', txn && txn.geo.lat + ',' + txn.geo.lng);
+check(txn && txn.placeId === undefined && txn.recordGeo === undefined, '没有残留的 placeId / recordGeo');
 
-// 3. 手动打开地点选择器，能看到历史地点
-window.eval("openPlacePicker('sheet');");
-await wait(60);
-check(window.eval("document.querySelectorAll('#place-body .picker-row').length") === 1,
-  '选择器里列出了 1 个地点', window.eval("document.querySelectorAll('#place-body .picker-row').length"));
-
-// 4. 「不记录」能清掉选择
-window.eval("document.getElementById('place-clear').click();");
-await wait(40);
-check(window.eval("document.getElementById('entry-place').textContent").includes('位置'),
-  '点「不记录」后按钮回到「📍 位置」', window.eval("document.getElementById('entry-place').textContent"));
-
-// 5. 系统页开关能切
+// 3. 关掉开关：再记一笔就不带坐标
 window.eval("currentTab = 'system'; render();");
 await wait(80);
-const before = q('loadData().settings.location');
-window.eval("document.querySelector('.sys-row span').parentElement.click()");
+window.eval("document.querySelector('.sys-row span').parentElement.click();");
 await wait(80);
-const after = q('loadData().settings.location');
-check(before === 'auto' && after === 'off', '系统页的定位开关能关掉', before + ' → ' + after);
+check(q('loadData().settings.location') === 'off', '系统页开关能关掉', q('loadData().settings.location'));
 
-// 6. 手填新建（补记用：只给名字，不带坐标）
-window.eval("openPlacePicker('sheet'); window.__prompts = ['沃尔玛超市']; document.getElementById('place-new').click();");
-await wait(80);
-const afterNew = q('loadData().places');
-const market = afterNew.find(p => p.name === '沃尔玛超市');
-check(!!market, '手填新建出了一个地点', JSON.stringify(afterNew.map(p => p.name)));
-check(market && market.lat === null, '手填的地点没有坐标（补记不会把当前位置算进去）', market && market.lat);
-check(window.eval("document.getElementById('entry-place').textContent").includes('沃尔玛超市'),
-  '按钮显示新地点', window.eval("document.getElementById('entry-place').textContent"));
-
-// 7. 改名 + 备注
-window.eval("openPlacePicker('sheet'); window.__prompts = ['超市', '市中心店']; document.getElementById('place-rename').click();");
-await wait(80);
-const renamed = q('loadData().places').find(p => p.id === 'p-none' || p.name === '超市');
-check(renamed && renamed.name === '超市' && renamed.detail === '市中心店',
-  '改名和备注都生效', JSON.stringify(renamed && { name: renamed.name, detail: renamed.detail }));
-
-// 8. 把没坐标的地点绑定到当前位置
-window.eval("openPlacePicker('sheet');");
-await wait(40);
-window.eval("document.getElementById('place-bind').click();");
+window.eval("currentTab = 'home'; selectedCategoryId = 'c-food'; openSheet();");
 await wait(150);
-const bound = q('loadData().places').find(p => p.name === '超市');
-check(bound && bound.lat === 30.5, '绑定后有了坐标', bound && bound.lat);
+window.eval("document.querySelector('#entry-rows .favor-amount').value = '5'; saveSheet();");
+await wait(150);
+
+const list = q('loadData().txns');
+check(list.length === 2 && !list[1].geo, '关掉开关后不再记坐标', JSON.stringify(list[1] && list[1].geo));
+
+// 4. 查询能按坐标聚成位置
+const byPlace = q(`pivot({ dim: 'place', metric: 'out' })`);
+const cell = byPlace.rows.find(r => r.key1 === '30.5,120.5');
+const none = byPlace.rows.find(r => r.key1 === 'none');
+check(cell && cell.value === 1250, '按位置查询：那个坐标格是 12.5 元', cell && cell.value);
+check(none && none.value === 500, '没坐标的那笔归到「未记录位置」', none && none.value);
+
+const points = q(`placePoints({})`);
+check(points.length === 1 && points[0].lat === 30.5, 'placePoints 出了一个点', JSON.stringify(points));
 
 console.log('');
 console.log(failed === 0 ? '全部通过' : failed + ' 项没过');
