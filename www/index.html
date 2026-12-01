@@ -517,17 +517,21 @@
     .ht-seg button.on { background: var(--accent); color: #fff; }
     .ht-grid { display: grid; gap: 1px; align-items: stretch; }
     .ht-corner { }
-    .ht-barcell { height: 46px; display: flex; align-items: flex-end; margin-bottom: 4px; }
-    .ht-barcell i { display: block; width: 100%; border-radius: 2px 2px 0 0; }
-    .ht-day { font-size: 8px; color: var(--sub); line-height: 13px; text-align: right; padding-right: 2px; }
-    .ht-cell { height: 13px; padding: 0; }
-    .ht-cell i { display: block; width: 100%; height: 100%; border-radius: 2px; }
-    .ht-dot .ht-cell i { border-radius: 50%; transform: scale(.86); }
-    .ht-cat-labels { display: grid; gap: 1px; margin-top: 2px; }
-    .ht-cat-labels span {
-      writing-mode: vertical-rl; font-size: 9px; color: var(--sub);
-      height: 42px; overflow: hidden; text-align: center;
+    .ht-amt {
+      font-size: 8px; color: var(--text); text-align: center;
+      white-space: nowrap; overflow: hidden; text-overflow: clip;
     }
+    .ht-barcell { height: 44px; display: flex; align-items: flex-end; justify-content: center; }
+    .ht-barcell i { display: block; width: 46%; border-radius: 2px 2px 0 0; }
+    .ht-cat-label {
+      font-size: 9px; color: var(--sub); text-align: center;
+      white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+      padding-bottom: 3px;
+    }
+    .ht-day { font-size: 8px; color: var(--sub); line-height: 13px; text-align: right; padding-right: 2px; }
+    .ht-cell { height: 13px; padding: 0; display: flex; align-items: center; justify-content: center; }
+    .ht-cell i { display: block; width: 100%; height: 100%; border-radius: 2px; }
+    .ht-dot .ht-cell i { width: 11px; height: 11px; border-radius: 50%; }
     .ht-cal { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; }
     .ht-cal-head { text-align: center; font-size: 10px; color: var(--sub); }
     .ht-cal-blank { }
@@ -3313,7 +3317,7 @@
     else renderHeatCategory(data, month, host, hue);
   }
 
-  /** 类别模式：竖轴 = 日期，横轴 = 大类（按金额从大到小），顶部柱状汇总 */
+  /** 类别模式：竖轴 = 日期，横轴 = 大类（按金额从大到小） */
   function renderHeatCategory(data, month, host, hue) {
     const rows = pivot({
       dim: 'day', dim2: 'category', level: 2, metric: 'out',
@@ -3337,9 +3341,6 @@
 
     const cats = [...totals.entries()].sort((a, b) => b[1] - a[1]);
     const n = cats.length;
-    const dayTotal = new Map();
-    for (const r of rows) dayTotal.set(r.key1, (dayTotal.get(r.key1) || 0) + r.value);
-
     const maxCell = Math.max(...rows.map(r => r.value));
     const maxBar = Math.max(...cats.map(c => c[1]));
     const days = daysInMonth(month);
@@ -3348,20 +3349,36 @@
     grid.className = 'ht-grid' + (hue === 210 ? ' ht-dot' : '');
     grid.style.gridTemplateColumns = '16px repeat(' + n + ', 1fr)';
 
-    // 第一行：顶部柱状（按金额从大到小）
-    const corner = document.createElement('div');
-    corner.className = 'ht-corner';
-    grid.appendChild(corner);
+    // 第一行：每个大类一个金额，横排
+    grid.appendChild(document.createElement('div'));
+    for (const [, total] of cats) {
+      const amt = document.createElement('div');
+      amt.className = 'ht-amt';
+      amt.textContent = formatMoney(total);
+      grid.appendChild(amt);
+    }
 
-    for (const [key, total] of cats) {
+    // 第二行：顶部柱状（按金额从大到小），柱子细一点
+    grid.appendChild(document.createElement('div'));
+    for (const [, total] of cats) {
       const cell = document.createElement('div');
       cell.className = 'ht-barcell';
       const bar = document.createElement('i');
-      bar.style.height = Math.max(6, (total / maxBar) * 100) + '%';
-      bar.style.background = heatColor(total, maxBar, hue);
+      bar.style.height = Math.max(4, (total / maxBar) * 100) + '%';
+      bar.style.background = 'hsl(' + hue + ', 62%, 55%)';
       cell.appendChild(bar);
-      cell.title = cats.find(c => c[0] === key)[0] + ' ' + formatMoney(total);
       grid.appendChild(cell);
+    }
+
+    // 第三行：大类名字，横排
+    grid.appendChild(document.createElement('div'));
+    for (const [catKey] of cats) {
+      const label = document.createElement('div');
+      label.className = 'ht-cat-label';
+      const c = data.categories.find(x => x.id === catKey);
+      label.textContent = c ? c.name : '未分类';
+      label.title = label.textContent;
+      grid.appendChild(label);
     }
 
     // 每天一行
@@ -3386,20 +3403,6 @@
     }
 
     host.appendChild(grid);
-
-    // 底部：大类名字（竖排）
-    const labels = document.createElement('div');
-    labels.className = 'ht-cat-labels';
-    labels.style.gridTemplateColumns = '16px repeat(' + n + ', 1fr)';
-    const blank = document.createElement('span');
-    labels.appendChild(blank);
-    for (const [catKey] of cats) {
-      const s = document.createElement('span');
-      const c = data.categories.find(x => x.id === catKey);
-      s.textContent = c ? c.name : '未分类';
-      labels.appendChild(s);
-    }
-    host.appendChild(labels);
   }
 
   /** 日历模式：7 列（周一…周日），格子 = 日期，颜色 = 当天支出 */
