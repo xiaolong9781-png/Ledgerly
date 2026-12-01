@@ -33,7 +33,7 @@ const data = {
     { id: 't2', kind: 'transfer', amount: 50000, postings: [{ accountId: 'acc-cash', delta: -50000 }, { accountId: 'acc-wx', delta: 50000 }], date: '2026-11-02', note: '存微信' },
     { id: 't3', kind: 'favor', counted: true, amount: 3000, categoryId: 'cat-gift', postings: [{ accountId: 'acc-wx', delta: -3000 }, { accountId: 'acc-kong', delta: 3000 }], counterpartyId: 'acc-kong', date: '2026-11-03', note: '生日礼物' },
     { id: 't4', kind: 'favor', counted: false, amount: 2000, categoryId: 'cat-gift', postings: [{ accountId: 'acc-wx', delta: -2000 }, { accountId: 'acc-kong', delta: 2000 }], counterpartyId: 'acc-kong', date: '2026-11-04', note: '随手礼' },
-    { id: 't5', kind: 'gift', amount: 8000, categoryId: 'cat-gift', postings: [], counterpartyId: 'acc-kong', date: '2026-11-05', note: '一箱苹果' }
+    { id: 't5', kind: 'favor', counted: false, dir: 'in', amount: 8000, categoryId: 'cat-gift', postings: [], counterpartyId: 'acc-kong', date: '2026-11-05', note: '一箱苹果' }
   ],
   settings: {}
 };

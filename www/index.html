@@ -805,6 +805,7 @@
     <div class="keypad favor-keypad" id="favor-keypad"></div>
 
     <div class="actions">
+      <button id="favor-delete" class="danger" hidden>删除</button>
       <button id="favor-cancel">取消</button>
       <button id="favor-save" class="primary">保存</button>
     </div>
@@ -1321,7 +1322,9 @@
    * 人情往来关掉「计入我的流水」时，分录还留着（用来显示谁给谁多少），但不参与算钱。
    */
   function effectivePostings(t) {
-    if (!t || t.counted === false) return [];
+    if (!t) return [];
+    // 人情关掉「计入流水」= 不动账户；校准虽然也叫不计入，余额照样要改
+    if (t.counted === false && t.kind === 'favor') return [];
     return Array.isArray(t.postings) ? t.postings : [];
   }
 
@@ -1360,6 +1363,7 @@
    * 流水月合计、日合计、统计页分组都只调这一个函数，口径不会再走散。
    */
   function txnEffect(t, mineSet) {
+    if (t.counted === false) return { out: 0, in: 0 };   // 不计入流水 = 不进统计
     if (!t.categoryId) return { out: 0, in: 0 };
     const delta = myDelta(t, mineSet);
     if (!delta) return { out: 0, in: 0 };
@@ -1370,7 +1374,7 @@
 
   const KIND_LABEL = {
     expense: '支出', income: '收入', transfer: '转账',
-    adjust: '校准', favor: '人情往来'
+    favor: '人情往来'
   };
 
   /** 分类在第 N 层（1 = 一级）的祖先；不够深就返回最上面那层 */
@@ -1590,13 +1594,14 @@
     for (const t of data.txns) {
       if (!t || typeof t !== 'object') continue;
 
-      // 老数据里的 gift（收到东西）一律并进人情：不计数、没有分录
-      if (t.kind === 'gift') {
-        t.kind = 'favor';
-        t.dir = 'in';
+      // 老的「校准」并进普通收支：不挂分类、开关关掉
+      if (t.kind === 'adjust') {
+        t.kind = (Number(t.amount) || 0) >= 0 ? 'income' : 'expense';
         t.counted = false;
-        t.postings = [];
+        t.categoryId = null;
+        if (!Array.isArray(t.postings)) t.postings = [];
       }
+
 
       if (Array.isArray(t.postings) && t.kind) continue;   // 已经是新形态
 
@@ -1607,6 +1612,17 @@
         t.kind = sign > 0 ? 'income' : 'expense';
         t.postings = (t.payments || []).map(p => ({ accountId: p.accountId, delta: sign * p.amount }));
         delete t.type; delete t.direction; delete t.payments;
+        continue;
+      }
+
+      // 老的「校准」：单账户、不进统计 → 普通收支 + 开关关
+      if (t.type === 'adjust') {
+        const delta = Number(t.amount) || 0;
+        t.kind = delta >= 0 ? 'income' : 'expense';
+        t.counted = false;
+        t.amount = Math.abs(delta);
+        t.postings = [{ accountId: t.accountId, delta: delta }];
+        delete t.type; delete t.accountId; delete t.beforeBalance;
         continue;
       }
 
@@ -1982,6 +1998,7 @@
     document.getElementById('favor-side').hidden = true;
 
     document.getElementById('favor-cat').textContent = categoryPath(data, selectedCategoryId);
+    document.getElementById('favor-delete').hidden = !txn;
     document.getElementById('favor-date').value = todayStr();
     document.getElementById('favor-note').value = '';
     document.getElementById('favor-count').checked = true;
@@ -2124,6 +2141,16 @@
 
         sel.addEventListener('change', () => { inp.dataset.accountId = sel.value; });
         inp.addEventListener('focus', () => { favorTarget = inp; });
+        // 两边各只有一个账户时，金额自动跟着抄过去（不用填两遍）
+        inp.addEventListener('input', () => {
+          const otherBox = box === fromList ? toList : fromList;
+          const here = box.querySelectorAll('.favor-row');
+          const there = otherBox.querySelectorAll('.favor-row');
+          if (here.length === 1 && there.length === 1) {
+            const other = there[0].querySelector('.favor-amount');
+            if (other && !String(other.value).trim()) other.value = inp.value;
+          }
+        });
 
         const del = document.createElement('button');
         del.type = 'button';
@@ -2152,6 +2179,19 @@
   for (const b of document.querySelectorAll('[data-side]')) {
     b.addEventListener('click', () => { favorSide = b.dataset.side; renderFavorLists(); });
   }
+
+  document.getElementById('favor-delete').addEventListener('click', () => {
+    if (!editingFavorId) return;
+    if (!confirm('删掉这笔人情往来？')) return;
+
+    const data = loadData();
+    data.txns = data.txns.filter(t => t.id !== editingFavorId);
+    editingFavorId = null;
+    favorActive = false;
+    saveData(data);
+    document.getElementById('favor').close();
+    render();
+  });
 
   document.getElementById('favor-cancel').addEventListener('click', () => {
     favorActive = false;
@@ -2353,7 +2393,7 @@
     let list = data.txns.filter(t => (t.date || '').startsWith(ledgerMonth));
 
     if (filterAccountId) list = list.filter(t => txnUsesAccount(t, filterAccountId));
-    if (filterCategoryId) list = list.filter(t => (t.kind === 'expense' || t.kind === 'income' || t.kind === 'favor' || t.kind === 'transfer' || t.kind === 'adjust') && isUnder(data, t.categoryId, filterCategoryId));
+    if (filterCategoryId) list = list.filter(t => (t.kind === 'expense' || t.kind === 'income' || t.kind === 'favor' || t.kind === 'transfer') && isUnder(data, t.categoryId, filterCategoryId));
     if (filterNote) list = list.filter(t => (t.note || '').includes(filterNote));
 
     list.sort((a, b) => {
@@ -2467,7 +2507,7 @@
           acc.textContent = [giverName ? giverName + ' 送的' : '', t.note].filter(Boolean).join(' · ') || '人情往来';
           amt.className = 'amt item';
           amt.textContent = formatMoney(t.amount);
-        } else if (t.kind === 'adjust') {
+        } else if (t.counted === false && !t.categoryId) {
           // 校准：直接显示调整了多少
           const p = allPostings(t)[0];
           const a = p ? data.accounts.find(x => x.id === p.accountId) : null;
@@ -4136,7 +4176,7 @@
 
   /** 校准单独一块：本月的调整净额，按账户列出来 */
   function renderAdjustBlock(data, month, host) {
-    const list = data.txns.filter(t => t.kind === 'adjust' && (t.date || '').startsWith(month));
+    const list = data.txns.filter(t => (t.kind === 'expense' || t.kind === 'income') && t.counted === false && !t.categoryId && (t.date || '').startsWith(month));
     if (list.length === 0) return;
 
     let total = 0;
@@ -5110,8 +5150,9 @@
 
     data.txns.push({
       id: uid(),
-      kind: 'adjust',
-      amount: diff,
+      kind: diff >= 0 ? 'income' : 'expense',
+      counted: false,
+      amount: Math.abs(diff),
       postings: [{ accountId: account.id, delta: diff }],
       date: todayStr(),
       note: '',
@@ -5202,8 +5243,6 @@
     });
 
     for (let t of sorted) {
-      // 老的 gift 当成「没动钱的人情」一起处理
-      if (t.kind === 'gift') { t = Object.assign({}, t, { kind: 'favor', dir: 'in', counted: false, postings: [] }); }
 
       if (t.kind === 'favor') {
         const other = data.accounts.find(a => a.id === t.counterpartyId);
@@ -5243,11 +5282,13 @@
         continue;
       }
 
-      if (t.kind === 'adjust') {
+      // 校准：普通收支 + 类别写「校准」+ 计入流水=否
+      if (t.counted === false && !t.categoryId) {
         const p = allPostings(t)[0] || {};
-        const base = [t.date || '', t.amount >= 0 ? '收入' : '支出', money(Math.abs(t.amount)),
+        const isIn = (Number(p.delta) || 0) >= 0;
+        const base = [t.date || '', isIn ? '收入' : '支出', money(Math.abs(Number(p.delta) || t.amount)),
           '校准', '', accountName(p.accountId), '', ''];
-        rows.push(base.concat(full ? ['是', t.note || ''] : [t.note || '']));
+        rows.push(base.concat(full ? ['否', t.note || ''] : [t.note || '']));
         continue;
       }
 
@@ -5685,8 +5726,9 @@
         const delta = kind === '收入' ? cents : -cents;
         txns.push({
           id: 'imp-' + (txns.length + 1),
-          kind: 'adjust',
-          amount: delta,
+          kind: delta >= 0 ? 'income' : 'expense',
+          counted: false,
+          amount: Math.abs(delta),
           postings: [{ accountId: accId, delta: delta }],
           date: date,
           note: note,
@@ -5695,25 +5737,6 @@
         continue;
       }
 
-      // 物品 / 收到东西：只有估值，不挂账户，谁的钱都不动
-      if (kind === '物品' || kind === '礼物') {
-        const giverName = iTo >= 0 ? String(row[iTo] || '').trim() : '';
-        const giverId = giverName ? ensureAccount(giverName, 'other') : null;
-        txns.push({
-          id: 'imp-' + (txns.length + 1),
-          kind: 'favor',
-          dir: 'in',
-          counted: false,
-          amount: cents,
-          categoryId: ensureCategory('item', catFirst, catRest),
-          postings: [],
-          counterpartyId: giverId,
-          date: date,
-          note: note,
-          createdAt: txns.length + 1
-        });
-        continue;
-      }
 
       // 支出 / 收入（类型空着按支出算），其它认不出的类型跳过
       if (kind && kind !== '支出' && kind !== '收入') continue;
@@ -5840,7 +5863,7 @@
     const line = document.getElementById('txn-cat-line');
     if (t.kind === 'transfer') {
       line.textContent = '转账：' + accountArrowOf(data, t);
-    } else if (t.kind === 'adjust') {
+    } else if (t.counted === false && !t.categoryId) {
       const p = allPostings(t)[0] || {};
       const a = data.accounts.find(x => x.id === p.accountId);
       line.textContent = '校准：' + (a ? a.name : '已删除');
@@ -5976,7 +5999,7 @@
           { accountId: from.accountId, delta: -cents },
           { accountId: to.accountId, delta: cents }
         ];
-      } else if (t.kind === 'adjust') {
+      } else if (t.counted === false && !t.categoryId) {
         const p = allPostings(t)[0] || {};
         const wasNegative = t.amount < 0;
         const delta = wasNegative ? -cents : cents;
