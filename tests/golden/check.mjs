@@ -48,8 +48,12 @@ const walk = (a, b, path) => {
   if (a !== b) diffs.push(`${path}: ${JSON.stringify(a)} → ${JSON.stringify(b)}`);
 };
 
-// meta 里的时间和版本号不算差异（版本号每版都会变）
-const stripMeta = (o) => ({ ...o, meta: { ...o.meta, capturedAt: null, appVersion: null } });
+// meta 里的时间、版本号、以及「可选月份的上限（=当前月）」不算差异
+const stripMeta = (o) => ({
+  ...o,
+  meta: { ...o.meta, capturedAt: null, appVersion: null },
+  monthRange: { ...o.monthRange, max: null }
+});
 walk(stripMeta(golden), stripMeta(now), '');
 
 if (diffs.length === 0) {

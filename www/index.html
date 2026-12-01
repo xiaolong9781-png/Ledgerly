@@ -465,6 +465,39 @@
     /* ============ 统计页 ============
        四块（支出 / 收入 / 校准 / 物品）都是「卡片」，靠底色区分：
        支出淡红、收入淡绿、校准淡黄、物品淡紫。标题前面一个小色点。 */
+    .st-block {
+      border: 1px solid var(--line); border-radius: 12px;
+      margin: 10px 0; background: #fff; overflow: hidden;
+    }
+    .st-head {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 12px 14px; cursor: pointer; font-size: 15px; font-weight: 600;
+    }
+    .st-caret { color: var(--sub); font-weight: 400; font-size: 13px; }
+    .st-body { padding: 0 12px 12px; }
+    .st-block.collapsed .st-body { display: none; }
+    .st-treemap {
+      position: relative; width: 100%; height: 320px;
+      border-radius: 10px; overflow: hidden; background: #f2f2f5;
+    }
+    .tm-top { position: absolute; box-sizing: border-box; border: 1px solid #fff; }
+    .tm-cap {
+      position: absolute; left: 4px; top: 3px; right: 4px;
+      display: flex; justify-content: space-between; gap: 4px;
+      font-size: 11px; color: #fff; text-shadow: 0 1px 2px rgba(0, 0, 0, .35);
+      pointer-events: none; overflow: hidden; white-space: nowrap;
+    }
+    .tm-cap em { font-style: normal; opacity: .9; }
+    .tm-leaf {
+      position: absolute; box-sizing: border-box;
+      border: 1px solid rgba(255, 255, 255, .85);
+      opacity: .55; overflow: hidden; pointer-events: none;
+    }
+    .tm-leaf span {
+      position: absolute; left: 2px; top: 1px;
+      font-size: 10px; color: #fff; text-shadow: 0 1px 2px rgba(0, 0, 0, .35);
+      white-space: nowrap;
+    }
     .stat-block {
       margin-bottom: 14px;
       border-radius: 14px;
@@ -2930,16 +2963,192 @@
     return path[1] || path[0] || null;
   }
 
-  function renderStats() {
-    const data = loadData();
-    const month = ledgerMonth || currentMonthStr();
+  // ---------- 统计页：可折叠的图块 ----------
 
+  // 图块 id 与默认顺序；还没做的先不显示
+  const STATS_DEFAULT_ORDER = ['treemap', 'sankey', 'heat', 'stacked', 'summary'];
+  const STATS_READY = ['treemap', 'summary'];
+
+  function statsSettings(data) {
+    const s = (data.settings && data.settings.stats) || {};
+    return {
+      order: Array.isArray(s.order) && s.order.length ? s.order : STATS_DEFAULT_ORDER.slice(),
+      hidden: Array.isArray(s.hidden) ? s.hidden : [],
+      collapsed: Array.isArray(s.collapsed) ? s.collapsed : []
+    };
+  }
+
+  function saveStatsSettings(patch) {
+    const data = loadData();
+    const st = statsSettings(data);
+    data.settings.stats = Object.assign({}, st, patch);
+    saveData(data);
+    render();
+  }
+
+  function addStatsBlock(id, titleText, build) {
+    const data = loadData();
+    const st = statsSettings(data);
+    const collapsed = st.collapsed.includes(id);
+
+    const wrap = document.createElement('section');
+    wrap.className = 'st-block' + (collapsed ? ' collapsed' : '');
+    wrap.dataset.block = id;
+
+    const head = document.createElement('div');
+    head.className = 'st-head';
+
+    const title = document.createElement('span');
+    title.textContent = titleText;
+
+    const caret = document.createElement('b');
+    caret.className = 'st-caret';
+    caret.textContent = collapsed ? '▸' : '▾';
+
+    head.appendChild(title);
+    head.appendChild(caret);
+    head.addEventListener('click', () => {
+      const now = statsSettings(loadData());
+      const set = now.collapsed.slice();
+      const i = set.indexOf(id);
+      if (i >= 0) set.splice(i, 1); else set.push(id);
+      saveStatsSettings({ collapsed: set });
+    });
+    wrap.appendChild(head);
+
+    const body = document.createElement('div');
+    body.className = 'st-body';
+    wrap.appendChild(body);
+
+    listEl.appendChild(wrap);
+    if (!collapsed) build(body);
+  }
+
+  /** 把一批条目按「占面积比例」切成一格格矩形；坐标用 0–100 的百分比 */
+  function bspLayout(items, x, y, w, h, out) {
+    if (items.length === 0) return;
+    if (items.length === 1) { out.push({ item: items[0], x, y, w, h }); return; }
+
+    const total = items.reduce((s, i) => s + i.value, 0);
+    if (total <= 0) return;
+
+    let acc = 0;
+    let k = 0;
+    while (k < items.length - 1) {
+      acc += items[k].value;
+      k++;
+      if (acc >= total / 2) break;
+    }
+
+    const a = items.slice(0, k);
+    const b = items.slice(k);
+    if (a.length === 0 || b.length === 0) return;
+
+    const ratio = a.reduce((s, i) => s + i.value, 0) / total;
+    const horizontal = w >= h;
+
+    if (horizontal) {
+      bspLayout(a, x, y, w * ratio, h, out);
+      bspLayout(b, x + w * ratio, y, w * (1 - ratio), h, out);
+    } else {
+      bspLayout(a, x, y, w, h * ratio, out);
+      bspLayout(b, x, y + h * ratio, w, h * (1 - ratio), out);
+    }
+  }
+
+  const TREEMAP_COLORS = ['#4e79a7', '#f28e2b', '#e15759', '#76b7b2', '#59a14f', '#edc948', '#b07aa1', '#ff9da7', '#9c755f', '#bab0ac'];
+
+  /** 矩形树图：一级大块、二级小块（浅色） */
+  function renderTreemap(data, month, host) {
+    // 大块 = 二级分类（食 / 衣 / 住 …），小块 = 三级分类（午餐 / 买菜 …）
+    const rows = pivot({
+      dim: 'category', level: 3, metric: 'out',
+      from: month + '-01', to: month + '-99'
+    }).rows.filter(r => r.key1 !== 'none');
+
+    if (rows.length === 0) {
+      const empty = document.createElement('div');
+      empty.className = 'empty';
+      empty.textContent = '这个月还没有支出';
+      host.appendChild(empty);
+      return;
+    }
+
+    // 按一级分类聚起来
+    const tops = new Map();
+    for (const r of rows) {
+      const top = categoryAtLevel(data, r.key1, 2);
+      const tid = top ? top.id : 'unknown';
+      const t = tops.get(tid) || { id: tid, label: top ? top.name : '未分类', value: 0, children: new Map() };
+      t.value += r.value;
+      t.children.set(r.key1, { id: r.key1, label: r.label1 || '未分类', value: r.value });
+      tops.set(tid, t);
+    }
+
+    const topList = [...tops.values()].map(t => ({
+      id: t.id,
+      label: t.label,
+      value: t.value,
+      children: [...t.children.values()].sort((a, b) => b.value - a.value)
+    })).sort((a, b) => b.value - a.value);
+
+    const box = document.createElement('div');
+    box.className = 'st-treemap';
+
+    const topRects = [];
+    bspLayout(topList, 0, 0, 100, 100, topRects);
+
+    topRects.forEach((r, idx) => {
+      const color = TREEMAP_COLORS[idx % TREEMAP_COLORS.length];
+      const cell = document.createElement('div');
+      cell.className = 'tm-top';
+      cell.style.left = r.x + '%';
+      cell.style.top = r.y + '%';
+      cell.style.width = r.w + '%';
+      cell.style.height = r.h + '%';
+      cell.style.background = color;
+
+      const cap = document.createElement('div');
+      cap.className = 'tm-cap';
+      cap.innerHTML = '<i></i><em></em>';
+      cap.querySelector('i').textContent = r.item.label;
+      cap.querySelector('em').textContent = formatMoney(r.item.value);
+      cell.appendChild(cap);
+
+      // 二级：在这一块里再切一次
+      const inner = [];
+      bspLayout(r.item.children, 0, 0, 100, 100, inner);
+      for (const c of inner) {
+        const leaf = document.createElement('div');
+        leaf.className = 'tm-leaf';
+        leaf.style.left = c.x + '%';
+        leaf.style.top = c.y + '%';
+        leaf.style.width = c.w + '%';
+        leaf.style.height = c.h + '%';
+        leaf.style.background = color;
+
+        if (c.w * c.h > 220) {
+          const label = document.createElement('span');
+          label.textContent = c.item.label;
+          leaf.appendChild(label);
+        }
+        leaf.title = c.item.label + ' ' + formatMoney(c.item.value);
+        cell.appendChild(leaf);
+      }
+
+      cell.title = r.item.label + ' ' + formatMoney(r.item.value);
+      box.appendChild(cell);
+    });
+
+    host.appendChild(box);
+  }
+
+  /** 本月分项：支出 / 收入 / 校准 / 人情往来（沿用原来的四块） */
+  function renderSummary(data, month, host) {
     const list = data.txns.filter(t => (t.date || '').startsWith(month));
     const mineSet = myIds(data);
 
-    // 支出、收入各自按二级大类汇总（口径跟流水月合计是同一个函数）
     const groups = { out: new Map(), in: new Map() };
-
     for (const t of list) {
       const e = txnEffect(t, mineSet);
       if (!e.out && !e.in) continue;
@@ -2951,6 +3160,16 @@
       prev.amount += e.in || e.out;
       bucket.set(key, prev);
     }
+
+    renderStatBlock('支出', groups.out, 'out', null, host);
+    renderStatBlock('收入', groups.in, 'in', null, host);
+    renderAdjustBlock(data, month, host);
+    renderItemBlock(data, month, host);
+  }
+
+  function renderStats() {
+    const data = loadData();
+    const month = ledgerMonth || currentMonthStr();
 
     // 顶部月份
     const parts = month.split('-');
@@ -2966,11 +3185,16 @@
     head.appendChild(label);
     listEl.appendChild(head);
 
-    // 顺序：钱在上面（支出、收入），调整性质的在下面（校准、物品）
-    renderStatBlock('支出', groups.out, 'out');
-    renderStatBlock('收入', groups.in, 'in');
-    renderAdjustBlock(data, month);
-    renderItemBlock(data, month);
+    const st = statsSettings(data);
+    for (const id of st.order) {
+      if (st.hidden.includes(id) || !STATS_READY.includes(id)) continue;
+
+      if (id === 'treemap') {
+        addStatsBlock('treemap', '分类结构 · 矩形树图', body => renderTreemap(data, month, body));
+      } else if (id === 'summary') {
+        addStatsBlock('summary', '本月分项', body => renderSummary(data, month, body));
+      }
+    }
   }
 
   /**
@@ -2978,7 +3202,7 @@
    * 三种：送出去的钱、收到的钱、收到的东西（只有估值，不动钱）。
    * 这一块按「跟谁」看，不算进支出/收入的合计。
    */
-  function renderItemBlock(data, month) {
+  function renderItemBlock(data, month, host) {
     const list = data.txns.filter(t => (t.kind === 'favor' || t.kind === 'gift') && (t.date || '').startsWith(month));
     if (list.length === 0) return;
 
@@ -3025,11 +3249,11 @@
       block.appendChild(row);
     }
 
-    listEl.appendChild(block);
+    (host || listEl).appendChild(block);
   }
 
   /** 校准单独一块：本月的调整净额，按账户列出来 */
-  function renderAdjustBlock(data, month) {
+  function renderAdjustBlock(data, month, host) {
     const list = data.txns.filter(t => t.kind === 'adjust' && (t.date || '').startsWith(month));
     if (list.length === 0) return;
 
@@ -3076,7 +3300,7 @@
       block.appendChild(row);
     }
 
-    listEl.appendChild(block);
+    (host || listEl).appendChild(block);
   }
 
   /**
@@ -3084,7 +3308,7 @@
    * opts.simple 为真时只列「名称 + 金额」，不画百分比和条
    * （物品用得上：冰箱占 88%、衣服占 12% 这种比例没有意义）。
    */
-  function renderStatBlock(title, bucket, kind, opts) {
+  function renderStatBlock(title, bucket, kind, opts, host) {
     opts = opts || {};
 
     let total = 0;
@@ -3107,7 +3331,7 @@
       empty.style.padding = '16px';
       empty.textContent = '这个月还没有' + title;
       block.appendChild(empty);
-      listEl.appendChild(block);
+      (host || listEl).appendChild(block);
       return;
     }
 
@@ -3144,7 +3368,7 @@
       block.appendChild(row);
     }
 
-    listEl.appendChild(block);
+    (host || listEl).appendChild(block);
   }
 
   // ---------- 月份选择 ----------
