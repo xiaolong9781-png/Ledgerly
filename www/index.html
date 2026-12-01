@@ -516,13 +516,18 @@
     }
     .ht-seg button.on { background: var(--accent); color: #fff; }
     .ht-grid { display: grid; gap: 1px; align-items: stretch; }
-    .ht-corner { }
     .ht-amt {
-      font-size: 8px; color: var(--text); text-align: center;
-      white-space: nowrap; overflow: hidden; text-overflow: clip;
+      position: absolute; left: 50%; bottom: 100%; transform: translateX(-50%);
+      margin-bottom: 1px; font-size: 7.5px; line-height: 10px;
+      color: var(--text); white-space: nowrap;
     }
-    .ht-barcell { height: 44px; display: flex; align-items: flex-end; justify-content: center; }
-    .ht-barcell i { display: block; width: 46%; border-radius: 2px 2px 0 0; }
+    .ht-barcell {
+      display: flex; align-items: flex-end; justify-content: center;
+      height: 54px; padding-bottom: 2px;
+    }
+    .ht-bar { position: relative; width: 11px; display: flex; align-items: flex-end; }
+    .ht-bar i { width: 11px; }
+    .ht-barcell i { display: block; width: 11px; border-radius: 2px 2px 0 0; }
     .ht-cat-label {
       font-size: 9px; color: var(--sub); text-align: center;
       white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
@@ -530,8 +535,8 @@
     }
     .ht-day { font-size: 8px; color: var(--sub); line-height: 13px; text-align: right; padding-right: 2px; }
     .ht-cell { height: 13px; padding: 0; display: flex; align-items: center; justify-content: center; }
-    .ht-cell i { display: block; width: 100%; height: 100%; border-radius: 2px; }
-    .ht-dot .ht-cell i { width: 11px; height: 11px; border-radius: 50%; }
+    .ht-cell i { display: block; width: 11px; height: 11px; border-radius: 2px; }
+    .ht-dot .ht-cell i { border-radius: 50%; }
     .ht-cal { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; }
     .ht-cal-head { text-align: center; font-size: 10px; color: var(--sub); }
     .ht-cal-blank { }
@@ -3349,24 +3354,26 @@
     grid.className = 'ht-grid' + (hue === 210 ? ' ht-dot' : '');
     grid.style.gridTemplateColumns = '16px repeat(' + n + ', 1fr)';
 
-    // 第一行：每个大类一个金额，横排
+    // 第一行：柱状图，金额就顶在柱子头上（柱子顶着数字）
     grid.appendChild(document.createElement('div'));
-    for (const [, total] of cats) {
-      const amt = document.createElement('div');
-      amt.className = 'ht-amt';
-      amt.textContent = formatMoney(total);
-      grid.appendChild(amt);
-    }
-
-    // 第二行：顶部柱状（按金额从大到小），柱子细一点
-    grid.appendChild(document.createElement('div'));
+    const MAX_BAR = 38;
     for (const [, total] of cats) {
       const cell = document.createElement('div');
       cell.className = 'ht-barcell';
+
+      const stack = document.createElement('div');
+      stack.className = 'ht-bar';
+
       const bar = document.createElement('i');
-      bar.style.height = Math.max(4, (total / maxBar) * 100) + '%';
+      bar.style.height = Math.max(3, (total / maxBar) * MAX_BAR) + 'px';
       bar.style.background = 'hsl(' + hue + ', 62%, 55%)';
-      cell.appendChild(bar);
+      stack.appendChild(bar);
+
+      const amt = document.createElement('span');
+      amt.className = 'ht-amt';
+      amt.textContent = formatMoney(total);
+      stack.appendChild(amt);
+      cell.appendChild(stack);
       grid.appendChild(cell);
     }
 
