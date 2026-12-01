@@ -257,6 +257,11 @@
     #txn-edit .actions { margin-top: 8px; }
     #txn-edit .actions button { padding: 10px; font-size: 15px; }
 
+    /* 弹窗底部并排的删除按钮：别用整行那个 .danger 样式 */
+    .actions .danger {
+      width: auto; margin-top: 0; background: #eceff3; color: var(--danger);
+    }
+
     .danger {
       width: 100%; margin-top: 12px; padding: 12px; border: none; border-radius: 10px;
       background: transparent; color: var(--danger); font-size: 15px; cursor: pointer;
@@ -1861,6 +1866,23 @@
   // 人情往来里的计算器：算出来的数直接写进当前选中的那个金额框
   let favorTarget = null;
 
+  /** 两边各只有一个账户时，金额互相同步（计算器输入不会触发 input 事件，所以单独写一个） */
+  function mirrorFavorAmount(src) {
+    if (!src) return;
+    const fromBox = document.getElementById('favor-from-list');
+    const toBox = document.getElementById('favor-to-list');
+    const box = fromBox && fromBox.contains(src) ? fromBox : (toBox && toBox.contains(src) ? toBox : null);
+    if (!box) return;
+
+    const other = box === fromBox ? toBox : fromBox;
+    if (!other) return;
+    if (box.querySelectorAll('.favor-row').length !== 1) return;
+    if (other.querySelectorAll('.favor-row').length !== 1) return;
+
+    const dst = other.querySelector('.favor-amount');
+    if (dst) dst.value = src.value;
+  }
+
   function favorKey(k) {
     if (!favorTarget) {
       favorTarget = document.querySelector('#favor-from-list .favor-amount') ||
@@ -1881,6 +1903,7 @@
 
     favorTarget.value = v;
     document.getElementById('favor-expr').textContent = v || '0';
+    mirrorFavorAmount(favorTarget);
   }
 
   function buildFavorKeypad() {
@@ -1906,6 +1929,7 @@
       if (v === null) { alert('这个算式看不懂'); return; }
       favorTarget.value = String(Number(v.toFixed(2)));
       document.getElementById('favor-expr').textContent = favorTarget.value;
+      mirrorFavorAmount(favorTarget);
     });
   }
 
@@ -2141,16 +2165,8 @@
 
         sel.addEventListener('change', () => { inp.dataset.accountId = sel.value; });
         inp.addEventListener('focus', () => { favorTarget = inp; });
-        // 两边各只有一个账户时，金额自动跟着抄过去（不用填两遍）
-        inp.addEventListener('input', () => {
-          const otherBox = box === fromList ? toList : fromList;
-          const here = box.querySelectorAll('.favor-row');
-          const there = otherBox.querySelectorAll('.favor-row');
-          if (here.length === 1 && there.length === 1) {
-            const other = there[0].querySelector('.favor-amount');
-            if (other && !String(other.value).trim()) other.value = inp.value;
-          }
-        });
+        // 键盘直接输入时也同步
+        inp.addEventListener('input', () => mirrorFavorAmount(inp));
 
         const del = document.createElement('button');
         del.type = 'button';
