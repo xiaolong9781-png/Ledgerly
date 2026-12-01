@@ -542,7 +542,8 @@
     .ht-cal-head { text-align: center; font-size: 10px; color: var(--sub); }
     .ht-cal-blank { }
     .ht-cal-cell {
-      aspect-ratio: 1 / 1; border-radius: 6px; display: flex;
+      aspect-ratio: 1 / 1; width: min(100%, 96px); justify-self: center;
+      border-radius: 6px; display: flex;
       align-items: center; justify-content: center; font-size: 10px; color: #fff;
       text-shadow: 0 1px 1px rgba(0, 0, 0, .25);
     }
@@ -644,29 +645,29 @@
     #list.slide-l { animation: slide-in-left .17s ease-out; }
     #list.slide-r { animation: slide-in-right .17s ease-out; }
     /* ===== 统计图表：按容器宽度等比缩放（--s = 容器宽 / 390） ===== */
-    .st-treemap { height: calc(340px * var(--s, 1)); }
+    .st-treemap { height: var(--chart-h, calc(340px * var(--s, 1))); }
     .tm-head {
       height: calc(15px * var(--s, 1)); line-height: calc(15px * var(--s, 1));
       font-size: calc(10px * var(--s, 1));
     }
-    .tm-leaf span, .tm-leaf u { font-size: calc(10px * var(--s, 1)); }
-    .tm-leaf u { top: calc(13px * var(--s, 1)); }
-    .tm-legend { font-size: calc(12px * var(--s, 1)); }
+    .tm-leaf span, .tm-leaf u { font-size: var(--tmf, calc(10px * var(--s, 1))); }
+    .tm-leaf u { top: calc(1.3 * var(--tmf, 13px)); }
+    .tm-legend { font-size: min(calc(12px * var(--s, 1)), 18px); }
     .tm-legend-item i { width: calc(10px * var(--s, 1)); height: calc(10px * var(--s, 1)); }
 
     .ht-amt { font-size: calc(7.5px * var(--s, 1)); line-height: calc(10px * var(--s, 1)); }
-    .ht-barcell { height: calc(54px * var(--s, 1)); }
-    .ht-dot .ht-bar { width: calc(11px * var(--s, 1)); }
+    .ht-barcell { height: var(--bar-h, calc(54px * var(--s, 1))); }
+    .ht-dot .ht-bar { width: var(--dot, calc(11px * var(--s, 1))); }
     .ht-cat-label { font-size: calc(9px * var(--s, 1)); }
-    .ht-day { font-size: calc(8px * var(--s, 1)); line-height: calc(13px * var(--s, 1)); }
-    .ht-cell { height: calc(13px * var(--s, 1)); }
-    .ht-dot .ht-cell i { width: calc(11px * var(--s, 1)); height: calc(11px * var(--s, 1)); }
-    .ht-cal-head { font-size: calc(10px * var(--s, 1)); }
-    .ht-cal-cell { font-size: calc(10px * var(--s, 1)); }
+    .ht-day { font-size: var(--day-fs, calc(8px * var(--s, 1))); line-height: var(--row-h, calc(13px * var(--s, 1))); }
+    .ht-cell { height: var(--row-h, calc(13px * var(--s, 1))); }
+    .ht-dot .ht-cell i { width: var(--dot, calc(11px * var(--s, 1))); height: var(--dot, calc(11px * var(--s, 1))); }
+    .ht-cal-head { font-size: min(calc(10px * var(--s, 1)), 15px); }
+    .ht-cal-cell { font-size: min(calc(10px * var(--s, 1)), 16px); }
     .ht-scale { font-size: calc(11px * var(--s, 1)); }
 
-    .st-area { height: calc(200px * var(--s, 1)); }
-    .st-axis { font-size: calc(9px * var(--s, 1)); }
+    .st-area { height: var(--area-h, calc(200px * var(--s, 1))); }
+    .st-axis { font-size: var(--axis-fs, calc(9px * var(--s, 1))); }
 
     /* 宽屏：内容按手机宽度居中，两边留空 */
     @media (min-width: 760px) {
@@ -3227,6 +3228,8 @@
     // 插进页面之后再量尺寸；量不到就用默认值（jsdom 里跑测试时）
     const W = box.clientWidth || 360;
     const H = box.clientHeight || 320;
+    // 字号跟着格子高度走，别让大字撑出小格子
+    box.style.setProperty('--tmf', Math.min(10 * uiScale(), Math.max(9, H * 0.045)).toFixed(1) + 'px');
 
     // 面积 = 金额，一个像素都不让给标题条
     const cells = squarify(topList, 0, 0, W, H);
@@ -3397,13 +3400,25 @@
     const maxBar = Math.max(...cats.map(c => c[1]));
     const days = daysInMonth(month);
 
+    // 高度也要控制在一屏内：行高按窗口高度算，行多就压扁一点
+    const sc = uiScale();
+    const vh = window.innerHeight || 800;
+    const barArea = Math.min(54 * sc, vh * 0.10);
+    const labelArea = Math.min(14 * sc, vh * 0.03);
+    const rowH = Math.max(7, Math.min(13 * sc, (vh * 0.52 - barArea - labelArea) / days));
+    const dotSize = Math.max(5, Math.min(11 * sc, rowH - 1));
+
     const grid = document.createElement('div');
     grid.className = 'ht-grid' + (hue === 210 ? ' ht-dot' : '');
     grid.style.gridTemplateColumns = '16px repeat(' + n + ', 1fr)';
+    grid.style.setProperty('--bar-h', barArea.toFixed(0) + 'px');
+    grid.style.setProperty('--row-h', rowH.toFixed(1) + 'px');
+    grid.style.setProperty('--dot', dotSize.toFixed(1) + 'px');
+    grid.style.setProperty('--day-fs', Math.min(8 * sc, rowH * 0.8).toFixed(1) + 'px');
 
     // 第一行：柱状图，金额就顶在柱子头上（柱子顶着数字）
     grid.appendChild(document.createElement('div'));
-    const MAX_BAR = 38 * uiScale();
+    const MAX_BAR = Math.max(6, Math.min(38 * sc, barArea - 12 * sc));
     for (const [, total] of cats) {
       const cell = document.createElement('div');
       cell.className = 'ht-barcell';
@@ -3615,7 +3630,8 @@
 
     const days = series[0].series.length;
     const W = host.clientWidth || 360;
-    const H = 200 * uiScale();
+    const vh = window.innerHeight || 800;
+    const H = Math.min(200 * uiScale(), vh * 0.32);
     const PAD = { l: 2, r: 2, t: 10 * uiScale(), b: 16 * uiScale() };
 
     const totals = new Array(days).fill(0);
@@ -3642,6 +3658,9 @@
 
     const xAt = (i) => PAD.l + (days <= 1 ? 0 : (i / (days - 1)) * (W - PAD.l - PAD.r));
     const yAt = (v) => PAD.t + (1 - (v - minY) / span) * (H - PAD.t - PAD.b);
+
+    host.style.setProperty('--area-h', H.toFixed(0) + 'px');
+    host.style.setProperty('--axis-fs', Math.min(9 * uiScale(), H * 0.06).toFixed(1) + 'px');
 
     const NS = 'http://www.w3.org/2000/svg';
     const svg = document.createElementNS(NS, 'svg');
@@ -3788,6 +3807,10 @@
     const baseW = listEl.clientWidth || 390;
     const s = Math.min(3.2, Math.max(0.85, baseW / 390));
     listEl.style.setProperty('--s', s.toFixed(3));
+
+    // 图的高度不要超过一屏：按窗口高度也压一下
+    const vh = window.innerHeight || 800;
+    listEl.style.setProperty('--chart-h', Math.min(340 * s, vh * 0.55).toFixed(0) + 'px');
 
     // 顶部月份：可以左右翻，也能点开月份选择
     const parts = month.split('-');

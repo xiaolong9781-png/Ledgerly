@@ -139,7 +139,8 @@ await wait(200);
 const s = parseFloat(listEl.style.getPropertyValue('--s'));
 check(Math.abs(s - 520 / 390) < 0.01, '桌面宽度下缩放比 = 520/390', s);
 const stackSvg = doc.querySelector('.st-area');
-check(stackSvg && Math.abs(parseFloat(stackSvg.getAttribute('viewBox').split(' ')[3]) - 200 * s) < 1,
+const expectH = Math.min(200 * s, window.innerHeight * 0.32);
+check(stackSvg && Math.abs(parseFloat(stackSvg.getAttribute('viewBox').split(' ')[3]) - expectH) < 1,
   '堆叠面积高度跟着放大', stackSvg && stackSvg.getAttribute('viewBox'));
 
 // 11. 默认月份：当前月没数据时自动落到最近有数据的月份，并同步给首页
