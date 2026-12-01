@@ -667,6 +667,9 @@
     .ht-scale { font-size: calc(11px * var(--s, 1)); }
 
     .st-area { height: var(--area-h, calc(200px * var(--s, 1))); }
+    .st-sankey { display: block; width: 100%; height: var(--sankey-h, calc(300px * var(--s, 1))); }
+    .sk-label { font-size: min(calc(10px * var(--s, 1)), 13px); fill: var(--text); }
+    .sk-small { font-size: min(calc(8.5px * var(--s, 1)), 11px); fill: var(--sub); }
     .st-axis { font-size: var(--axis-fs, calc(9px * var(--s, 1))); }
 
     /* 宽屏：内容按手机宽度居中，两边留空 */
@@ -1263,6 +1266,13 @@
       minimumFractionDigits: 2,
       maximumFractionDigits: 2
     });
+  }
+
+  /** 图表里用的短金额：1 万以上换成「x.xx 万」，省地方 */
+  function formatMoneyShort(cents) {
+    const yuan = cents / 100;
+    if (Math.abs(yuan) >= 10000) return '¥' + (yuan / 10000).toFixed(2) + '万';
+    return '¥' + Math.round(yuan).toLocaleString('zh-CN');
   }
 
   function toCents(text) {
@@ -3050,7 +3060,7 @@
 
   // 图块 id 与默认顺序；还没做的先不显示
   const STATS_DEFAULT_ORDER = ['treemap', 'sankey', 'heat', 'stacked', 'summary'];
-  const STATS_READY = ['treemap', 'heat', 'stacked', 'summary'];
+  const STATS_READY = ['treemap', 'sankey', 'heat', 'stacked', 'summary'];
 
   /** 统计页当前的等比缩放（1 = 手机 390 宽） */
   function uiScale() {
@@ -3765,6 +3775,239 @@
     host.appendChild(legend);
   }
 
+  // ---------- 图块：桑基图 ----------
+
+  const SANKEY_INCOME = '#3fa15a';
+  const SANKEY_OPEN = '#7f9cc0';
+  const SANKEY_CATS = ['#d1495b', '#e07a3f', '#c9a227', '#5f9ea0', '#7b6fa8', '#4f86c6', '#a3a380', '#b56576'];
+
+  /** 月初的总资产（所有自己的账户：初始金额 + 本月之前的流水） */
+  function openingBalance(data, month) {
+    let total = 0;
+    const mine = myAccounts(data).filter(a => !a.archived);
+    for (const a of mine) total += a.initialBalance;
+
+    for (const t of data.txns) {
+      const date = String(t.date || '');
+      if (date && date < month) {
+        for (const p of effectivePostings(t)) {
+          if (mine.some(a => a.id === p.accountId)) total += p.delta;
+        }
+      }
+    }
+    return total;
+  }
+
+  function sankeyLink(x1, y1, h1, x2, y2, h2, color) {
+    const dx = (x2 - x1) / 2;
+    const NS = 'http://www.w3.org/2000/svg';
+    const path = document.createElementNS(NS, 'path');
+    path.setAttribute('d',
+      'M' + x1 + ',' + y1 +
+      'C' + (x1 + dx) + ',' + y1 + ' ' + (x2 - dx) + ',' + y2 + ' ' + x2 + ',' + y2 +
+      'L' + x2 + ',' + (y2 + h2) +
+      'C' + (x2 - dx) + ',' + (y2 + h2) + ' ' + (x1 + dx) + ',' + (y1 + h1) + ' ' + x1 + ',' + (y1 + h1) +
+      'Z');
+    path.setAttribute('fill', color);
+    path.setAttribute('opacity', '0.55');
+    return path;
+  }
+
+  function renderSankey(data, month, host) {
+    const s = uiScale();
+    const vh = window.innerHeight || 800;
+
+    const expRows = pivot({
+      dim: 'category', level: 2, metric: 'out',
+      from: month + '-01', to: month + '-99'
+    }).rows.filter(r => r.value > 0).sort((a, b) => b.value - a.value);
+
+    const income = pivot({
+      dim: 'day', metric: 'in',
+      from: month + '-01', to: month + '-99'
+    }).rows.reduce((sum, r) => sum + r.value, 0);
+
+    const opening = Math.max(0, openingBalance(data, month));
+    const expTotal = expRows.reduce((sum, r) => sum + r.value, 0);
+
+    if (expTotal === 0) {
+      const empty = document.createElement('div');
+      empty.className = 'empty';
+      empty.textContent = '这个月还没有支出';
+      host.appendChild(empty);
+      return;
+    }
+
+    const NS = 'http://www.w3.org/2000/svg';
+    const W = host.clientWidth || 360;
+    const H = Math.min(300 * s, vh * 0.42);
+    const nodeW = Math.min(10 * s, 18);
+    const labelW = Math.min(92 * s, 150);
+    const gap = 12;
+    const leftX = labelW + 8;
+    const rightX = W - labelW - 8 - nodeW;
+
+    host.style.setProperty('--sankey-h', H.toFixed(0) + 'px');
+
+    const svg = document.createElementNS(NS, 'svg');
+    svg.setAttribute('class', 'st-sankey');
+    svg.setAttribute('viewBox', '0 0 ' + W + ' ' + H);
+    svg.setAttribute('preserveAspectRatio', 'none');
+
+    // 左边：收入 + 期初余额（只有真正花掉的那部分画成流，剩下的留细线）
+    const usedFromOpening = Math.max(0, Math.min(opening, expTotal - Math.min(income, expTotal)));
+    const leftover = Math.max(0, income + opening - expTotal);
+
+    const leftNodes = [
+      { key: 'income', label: '收入', value: income, color: SANKEY_INCOME, sub: 0 },
+      { key: 'open', label: '期初余额', value: usedFromOpening, color: SANKEY_OPEN, sub: leftover }
+    ].filter(n => n.value > 0);
+
+    const leftTotal = leftNodes.reduce((sum, n) => sum + n.value, 0) || 1;
+    const rightTotal = expTotal || 1;
+    const leftH = H - gap * Math.max(0, leftNodes.length - 1);
+    const rightH = H - gap * Math.max(0, expRows.length - 1);
+
+    let y = 0;
+    for (const n of leftNodes) {
+      n.y = y;
+      n.h = (n.value / leftTotal) * leftH;
+      y += n.h + gap;
+    }
+
+    y = 0;
+    const rightNodes = expRows.map((r, i) => {
+      const node = {
+        label: r.label1, value: r.value,
+        color: SANKEY_CATS[i % SANKEY_CATS.length],
+        y, h: (r.value / rightTotal) * rightH
+      };
+      y += node.h + gap;
+      return node;
+    });
+
+    // 分配：先用收入，再用余额
+    let incomeLeft = income;
+    let openLeft = usedFromOpening;
+    const incomeNode = leftNodes.find(n => n.key === 'income');
+    const openNode = leftNodes.find(n => n.key === 'open');
+    let incomeCursor = incomeNode ? incomeNode.y : 0;
+    let openCursor = openNode ? openNode.y : 0;
+    let rightCursor = 0;
+
+    for (const node of rightNodes) {
+      let amount = node.value;
+      const fromIncome = Math.min(incomeLeft, amount);
+      const fromOpen = amount - fromIncome;
+
+      if (fromIncome > 0 && incomeNode) {
+        svg.appendChild(sankeyLink(
+          leftX + nodeW, incomeCursor, (fromIncome / leftTotal) * leftH,
+          rightX, rightCursor, (fromIncome / rightTotal) * rightH,
+          SANKEY_INCOME
+        ));
+        incomeCursor += (fromIncome / leftTotal) * leftH;
+        incomeLeft -= fromIncome;
+      }
+
+      if (fromOpen > 0 && openNode) {
+        svg.appendChild(sankeyLink(
+          leftX + nodeW, openCursor, (fromOpen / leftTotal) * leftH,
+          rightX, rightCursor + (fromIncome / rightTotal) * rightH, (fromOpen / rightTotal) * rightH,
+          SANKEY_OPEN
+        ));
+        openCursor += (fromOpen / leftTotal) * leftH;
+        openLeft -= fromOpen;
+      }
+
+      rightCursor += (amount / rightTotal) * rightH + gap;
+    }
+
+    // 节点头 + 文字
+    for (const n of leftNodes) {
+      const rect = document.createElementNS(NS, 'rect');
+      rect.setAttribute('x', leftX); rect.setAttribute('y', n.y);
+      rect.setAttribute('width', nodeW); rect.setAttribute('height', n.h);
+      rect.setAttribute('fill', n.color);
+      rect.setAttribute('rx', 2);
+      svg.appendChild(rect);
+
+      const t = document.createElementNS(NS, 'text');
+      t.setAttribute('x', leftX - 6); t.setAttribute('y', n.y + 11);
+      t.setAttribute('text-anchor', 'end');
+      t.setAttribute('class', 'sk-label');
+      t.textContent = n.key === 'open'
+        ? n.label + ' ¥' + formatMoneyShort(n.value + n.sub).replace('¥', '')
+        : n.label + ' ' + formatMoneyShort(n.value);
+      svg.appendChild(t);
+    }
+
+    for (const n of rightNodes) {
+      const rect = document.createElementNS(NS, 'rect');
+      rect.setAttribute('x', rightX); rect.setAttribute('y', n.y);
+      rect.setAttribute('width', nodeW); rect.setAttribute('height', Math.max(2, n.h));
+      rect.setAttribute('fill', n.color);
+      rect.setAttribute('rx', 2);
+      svg.appendChild(rect);
+
+      const name = document.createElementNS(NS, 'text');
+      name.setAttribute('x', rightX + nodeW + 6);
+      name.setAttribute('y', Math.min(n.y + 10, H - 4));
+      name.setAttribute('class', 'sk-label');
+      name.textContent = n.label;
+      svg.appendChild(name);
+
+      if (n.h > 30) {
+        const amt = document.createElementNS(NS, 'text');
+        amt.setAttribute('x', rightX + nodeW + 6);
+        amt.setAttribute('y', Math.min(n.y + 22, H - 16));
+        amt.setAttribute('class', 'sk-small');
+        amt.textContent = formatMoneyShort(n.value);
+        svg.appendChild(amt);
+      }
+    }
+
+    // 没花完的钱：左边留一根细线（不从左边流向右边的支出）
+    if (leftover > 0 && leftNodes.length) {
+      const hostNode = openNode || incomeNode;
+      const lh = Math.min(H * 0.55, Math.max(2, (leftover / Math.max(1, leftTotal + leftover)) * leftH));
+      const y0 = H - lh;
+
+      const stub = document.createElementNS(NS, 'rect');
+      stub.setAttribute('x', leftX - 8);
+      stub.setAttribute('y', y0);
+      stub.setAttribute('width', 3);
+      stub.setAttribute('height', lh);
+      stub.setAttribute('fill', SANKEY_OPEN);
+      stub.setAttribute('opacity', '0.8');
+      svg.appendChild(stub);
+
+      const t = document.createElementNS(NS, 'text');
+      t.setAttribute('x', leftX - 14);
+      t.setAttribute('y', y0 + lh * 0.5 + 3);
+      t.setAttribute('text-anchor', 'end');
+      t.setAttribute('class', 'sk-small');
+      t.textContent = '剩余 ' + formatMoneyShort(leftover);
+      svg.appendChild(t);
+    }
+
+    // 量出来的宽度和实际排出来的宽度不一致时，等一帧用真实宽度重画一次
+    if (host.dataset.skFix !== '1') {
+      const real = svg.getBoundingClientRect().width;
+      if (real > 0 && Math.abs(real - W) > 4) {
+        host.dataset.skFix = '1';
+        requestAnimationFrame(() => {
+          if (!host.isConnected) return;
+          host.innerHTML = '';
+          renderSankey(data, month, host);
+        });
+        return;
+      }
+    }
+
+    host.appendChild(svg);
+  }
+
   /** 本月分项：支出 / 收入 / 校准 / 人情往来（沿用原来的四块） */
   function renderSummary(data, month, host) {
     const list = data.txns.filter(t => (t.date || '').startsWith(month));
@@ -3852,6 +4095,8 @@
 
       if (id === 'treemap') {
         addStatsBlock('treemap', '分类结构 · 矩形树图', body => renderTreemap(data, month, body));
+      } else if (id === 'sankey') {
+        addStatsBlock('sankey', '收入 → 支出 · 桑基图', body => renderSankey(data, month, body));
       } else if (id === 'heat') {
         addStatsBlock('heat', '热力 / 点阵', body => renderHeat(data, month, body));
       } else if (id === 'stacked') {
