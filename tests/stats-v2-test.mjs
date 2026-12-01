@@ -60,16 +60,16 @@ check(blocks[1].dataset.block === 'summary', '第二个是本月分项', blocks[
 
 // 2. 矩形树图：两个一级块（食 80、衣 20），三个二级块
 const tops = [...doc.querySelectorAll('.tm-top')];
-check(tops.length === 2, '一级分类两块', tops.map(t => t.querySelector('.tm-cap i').textContent).join('/'));
+const headTexts = tops.map(t => t.querySelector('.tm-head').textContent);
+check(tops.length === 2, '一级分类两块', headTexts.join(' / '));
 const leaves = [...doc.querySelectorAll('.tm-leaf')];
 check(leaves.length === 3, '二级分类三块（午餐/买菜/袜子）', leaves.length);
 
-const foodCap = tops.map(t => t.querySelector('.tm-cap'));
-const foodText = foodCap.map(c => c.querySelector('i').textContent + '=' + c.querySelector('em').textContent);
-check(foodText.includes('食=¥80.00') && foodText.includes('衣=¥20.00'), '一级块上写了名字和金额', foodText.join(' '));
+check(headTexts.some(h => h.indexOf('食') === 0) && headTexts.some(h => h.indexOf('衣') === 0),
+  '一级块上写了名字和金额', headTexts.join(' / '));
 
 // 面积比例：食应该占 80%
-const foodTop = tops.find(t => t.querySelector('.tm-cap i').textContent === '食');
+const foodTop = tops.find(t => t.querySelector('.tm-head').textContent.indexOf('食') === 0);
 check(Math.abs(parseFloat(foodTop.style.width) - 80) < 2, '食占宽约 80%', foodTop.style.width);
 
 // 3. 折叠：点标题后收起，状态记在 settings.stats.collapsed

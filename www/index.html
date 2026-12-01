@@ -477,27 +477,32 @@
     .st-body { padding: 0 12px 12px; }
     .st-block.collapsed .st-body { display: none; }
     .st-treemap {
-      position: relative; width: 100%; height: 320px;
+      position: relative; width: 100%; height: 340px;
       border-radius: 10px; overflow: hidden; background: #f2f2f5;
     }
-    .tm-top { position: absolute; box-sizing: border-box; border: 1px solid #fff; }
-    .tm-cap {
-      position: absolute; left: 4px; top: 3px; right: 4px;
+    .tm-top { position: absolute; box-sizing: border-box; border: 1px solid rgba(255, 255, 255, .9); overflow: hidden; }
+    .tm-head {
+      height: 15px; line-height: 15px; padding: 0 4px;
       display: flex; justify-content: space-between; gap: 4px;
-      font-size: 11px; color: #fff; text-shadow: 0 1px 2px rgba(0, 0, 0, .35);
-      pointer-events: none; overflow: hidden; white-space: nowrap;
+      background: rgba(0, 0, 0, .18);
+      font-size: 10px; color: #fff; white-space: nowrap; overflow: hidden;
     }
-    .tm-cap em { font-style: normal; opacity: .9; }
+    .tm-head em { font-style: normal; opacity: .92; }
+    .tm-inner { position: absolute; left: 0; right: 0; top: 15px; bottom: 0; }
     .tm-leaf {
       position: absolute; box-sizing: border-box;
-      border: 1px solid rgba(255, 255, 255, .85);
-      opacity: .55; overflow: hidden; pointer-events: none;
+      background: rgba(255, 255, 255, .22);
+      border: 1px solid rgba(255, 255, 255, .55);
+      overflow: hidden;
     }
-    .tm-leaf span {
-      position: absolute; left: 2px; top: 1px;
-      font-size: 10px; color: #fff; text-shadow: 0 1px 2px rgba(0, 0, 0, .35);
-      white-space: nowrap;
+    .tm-leaf span, .tm-leaf u {
+      position: absolute; left: 3px; right: 2px;
+      font-size: 10px; color: #fff; text-decoration: none;
+      white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+      text-shadow: 0 1px 2px rgba(0, 0, 0, .45);
     }
+    .tm-leaf span { top: 1px; }
+    .tm-leaf u { top: 13px; opacity: .92; }
     .stat-block {
       margin-bottom: 14px;
       border-radius: 14px;
@@ -3024,43 +3029,75 @@
     if (!collapsed) build(body);
   }
 
-  /** 把一批条目按「占面积比例」切成一格格矩形；坐标用 0–100 的百分比 */
-  function bspLayout(items, x, y, w, h, out) {
-    if (items.length === 0) return;
-    if (items.length === 1) { out.push({ item: items[0], x, y, w, h }); return; }
-
+  /** 标准 squarified treemap：把一组值切成尽量方的格子（单位：px） */
+  function squarify(items, x, y, w, h) {
     const total = items.reduce((s, i) => s + i.value, 0);
-    if (total <= 0) return;
+    if (!total || w <= 0 || h <= 0) return [];
 
-    let acc = 0;
-    let k = 0;
-    while (k < items.length - 1) {
-      acc += items[k].value;
-      k++;
-      if (acc >= total / 2) break;
+    const scale = (w * h) / total;
+    const out = [];
+    let i = 0;
+    let rx = x;
+    let ry = y;
+    let rw = w;
+    let rh = h;
+
+    while (i < items.length && rw > 0.5 && rh > 0.5) {
+      const shortSide = Math.min(rw, rh);
+      const row = [];
+      let rowArea = 0;
+      let best = Infinity;
+      let j = i;
+
+      while (j < items.length) {
+        const area = items[j].value * scale;
+        const nextArea = rowArea + area;
+        const thickness = nextArea / shortSide;
+
+        let worst = 0;
+        for (const a of row.concat([area])) {
+          const len = a / thickness;
+          if (!isFinite(len) || len <= 0) { worst = Infinity; break; }
+          worst = Math.max(worst, Math.max(thickness / len, len / thickness));
+        }
+
+        if (worst <= best) {
+          best = worst;
+          row.push(area);
+          rowArea = nextArea;
+          j++;
+        } else {
+          break;
+        }
+      }
+
+      if (row.length === 0) break;
+
+      const thickness = rowArea / shortSide;
+      const verticalStrip = rw >= rh;
+      let pos = 0;
+
+      for (let k = 0; k < row.length; k++) {
+        const len = row[k] / thickness;
+        const item = items[i + k];
+        if (verticalStrip) out.push({ item, x: rx, y: ry + pos, w: thickness, h: len });
+        else out.push({ item, x: rx + pos, y: ry, w: len, h: thickness });
+        pos += len;
+      }
+
+      if (verticalStrip) { rx += thickness; rw -= thickness; }
+      else { ry += thickness; rh -= thickness; }
+
+      i += row.length;
     }
 
-    const a = items.slice(0, k);
-    const b = items.slice(k);
-    if (a.length === 0 || b.length === 0) return;
-
-    const ratio = a.reduce((s, i) => s + i.value, 0) / total;
-    const horizontal = w >= h;
-
-    if (horizontal) {
-      bspLayout(a, x, y, w * ratio, h, out);
-      bspLayout(b, x + w * ratio, y, w * (1 - ratio), h, out);
-    } else {
-      bspLayout(a, x, y, w, h * ratio, out);
-      bspLayout(b, x, y + h * ratio, w, h * (1 - ratio), out);
-    }
+    return out;
   }
 
   const TREEMAP_COLORS = ['#4e79a7', '#f28e2b', '#e15759', '#76b7b2', '#59a14f', '#edc948', '#b07aa1', '#ff9da7', '#9c755f', '#bab0ac'];
 
-  /** 矩形树图：一级大块、二级小块（浅色） */
+  /** 矩形树图：二级分类大块（带标题条），三级分类小块 */
   function renderTreemap(data, month, host) {
-    // 大块 = 二级分类（食 / 衣 / 住 …），小块 = 三级分类（午餐 / 买菜 …）
     const rows = pivot({
       dim: 'category', level: 3, metric: 'out',
       from: month + '-01', to: month + '-99'
@@ -3074,7 +3111,7 @@
       return;
     }
 
-    // 按一级分类聚起来
+    // 按二级分类（食 / 衣 / 住 …）聚起来
     const tops = new Map();
     for (const r of rows) {
       const top = categoryAtLevel(data, r.key1, 2);
@@ -3094,53 +3131,70 @@
 
     const box = document.createElement('div');
     box.className = 'st-treemap';
+    host.appendChild(box);
 
-    const topRects = [];
-    bspLayout(topList, 0, 0, 100, 100, topRects);
+    // 必须在插进页面之后量宽度；量不到就用一个默认值（jsdom 里跑测试时）
+    const W = box.clientWidth || 360;
+    const H = box.clientHeight || 320;
+    const HEAD = 15;   // 大块顶部标题条的高度
 
-    topRects.forEach((r, idx) => {
+    const cells = squarify(topList, 0, 0, W, H);
+
+    cells.forEach((c, idx) => {
       const color = TREEMAP_COLORS[idx % TREEMAP_COLORS.length];
       const cell = document.createElement('div');
       cell.className = 'tm-top';
-      cell.style.left = r.x + '%';
-      cell.style.top = r.y + '%';
-      cell.style.width = r.w + '%';
-      cell.style.height = r.h + '%';
+      cell.style.left = (c.x / W) * 100 + '%';
+      cell.style.top = (c.y / H) * 100 + '%';
+      cell.style.width = (c.w / W) * 100 + '%';
+      cell.style.height = (c.h / H) * 100 + '%';
       cell.style.background = color;
+      cell.title = c.item.label + ' ' + formatMoney(c.item.value);
 
-      const cap = document.createElement('div');
-      cap.className = 'tm-cap';
-      cap.innerHTML = '<i></i><em></em>';
-      cap.querySelector('i').textContent = r.item.label;
-      cap.querySelector('em').textContent = formatMoney(r.item.value);
-      cell.appendChild(cap);
+      const head = document.createElement('div');
+      head.className = 'tm-head';
+      head.textContent = c.item.label;
+      const money = document.createElement('em');
+      money.textContent = formatMoney(c.item.value);
+      head.appendChild(money);
+      cell.appendChild(head);
 
-      // 二级：在这一块里再切一次
-      const inner = [];
-      bspLayout(r.item.children, 0, 0, 100, 100, inner);
-      for (const c of inner) {
+      const inner = document.createElement('div');
+      inner.className = 'tm-inner';
+      cell.appendChild(inner);
+
+      const ih = c.h - HEAD;
+      const leaves = squarify(c.item.children, c.x, c.y + HEAD, c.w, ih);
+
+      for (const l of leaves) {
         const leaf = document.createElement('div');
         leaf.className = 'tm-leaf';
-        leaf.style.left = c.x + '%';
-        leaf.style.top = c.y + '%';
-        leaf.style.width = c.w + '%';
-        leaf.style.height = c.h + '%';
-        leaf.style.background = color;
+        leaf.style.left = ((l.x - c.x) / c.w) * 100 + '%';
+        leaf.style.top = ((l.y - (c.y + HEAD)) / ih) * 100 + '%';
+        leaf.style.width = (l.w / c.w) * 100 + '%';
+        leaf.style.height = (l.h / ih) * 100 + '%';
+        leaf.title = l.item.label + ' ' + formatMoney(l.item.value);
 
-        if (c.w * c.h > 220) {
-          const label = document.createElement('span');
-          label.textContent = c.item.label;
-          leaf.appendChild(label);
+        const lw = l.w;
+        const lh = l.h;
+        if (lw > 46 && lh > 18) {
+          const name = document.createElement('span');
+          name.className = 'tm-name';
+          name.textContent = l.item.label;
+          leaf.appendChild(name);
+
+          if (lw > 78 && lh > 34) {
+            const amt = document.createElement('u');
+            amt.textContent = formatMoney(l.item.value);
+            leaf.appendChild(amt);
+          }
         }
-        leaf.title = c.item.label + ' ' + formatMoney(c.item.value);
-        cell.appendChild(leaf);
+
+        inner.appendChild(leaf);
       }
 
-      cell.title = r.item.label + ' ' + formatMoney(r.item.value);
       box.appendChild(cell);
     });
-
-    host.appendChild(box);
   }
 
   /** 本月分项：支出 / 收入 / 校准 / 人情往来（沿用原来的四块） */
@@ -5304,6 +5358,13 @@
     if (JSON.stringify(memoryData) !== beforeMigrate) {
       if (apiMode) persistToApi(memoryData);
       else persistToFile(memoryData);
+    }
+
+    // 调试 / 截图用：地址带 #stats 直接打开统计页，可加 =2026-11 指定月份
+    if (location.hash.indexOf('#stats') === 0) {
+      currentTab = 'stats';
+      const m = location.hash.split('=')[1];
+      if (m && /^\d{4}-\d{2}$/.test(m)) ledgerMonth = m;
     }
 
     render();
