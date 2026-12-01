@@ -58,19 +58,19 @@ check(blocks.length === 2, '统计页有两个图块', blocks.map(b => b.dataset
 check(blocks[0].dataset.block === 'treemap', '第一个是矩形树图', blocks[0].dataset.block);
 check(blocks[1].dataset.block === 'summary', '第二个是本月分项', blocks[1].dataset.block);
 
-// 2. 矩形树图：两个一级块（食 80、衣 20），三个二级块
+// 2. 矩形树图：两个大块（食 80、衣 20），三个小块；面积不被标题条占用
 const tops = [...doc.querySelectorAll('.tm-top')];
-const headTexts = tops.map(t => t.querySelector('.tm-head').textContent);
-check(tops.length === 2, '一级分类两块', headTexts.join(' / '));
+check(tops.length === 2, '两个大类块', tops.length);
 const leaves = [...doc.querySelectorAll('.tm-leaf')];
-check(leaves.length === 3, '二级分类三块（午餐/买菜/袜子）', leaves.length);
+check(leaves.length === 3, '三个二级小块（午餐/买菜/袜子）', leaves.length);
 
-check(headTexts.some(h => h.indexOf('食') === 0) && headTexts.some(h => h.indexOf('衣') === 0),
-  '一级块上写了名字和金额', headTexts.join(' / '));
+const legend = [...doc.querySelectorAll('.tm-legend-item')].map(e => e.textContent.replace(/\s+/g, ' ').trim());
+check(legend.length === 2 && legend.some(t => t.indexOf('食') === 0) && legend.some(t => t.indexOf('衣') === 0),
+  '大类名字在下面的图例里', legend.join(' / '));
 
-// 面积比例：食应该占 80%
-const foodTop = tops.find(t => t.querySelector('.tm-head').textContent.indexOf('食') === 0);
-check(Math.abs(parseFloat(foodTop.style.width) - 80) < 2, '食占宽约 80%', foodTop.style.width);
+// 面积比例：食应该占 80%（整块面积，没有被标题条偷掉）
+const foodTop = tops.find(t => parseFloat(t.style.width) > 70);
+check(foodTop && Math.abs(parseFloat(foodTop.style.width) - 80) < 2, '食占宽约 80%', foodTop && foodTop.style.width);
 
 // 3. 折叠：点标题后收起，状态记在 settings.stats.collapsed
 blocks[0].querySelector('.st-head').dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
