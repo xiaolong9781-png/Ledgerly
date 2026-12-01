@@ -507,6 +507,37 @@
     .tm-legend-item { display: flex; align-items: center; gap: 4px; }
     .tm-legend-item i { width: 10px; height: 10px; border-radius: 3px; display: inline-block; }
     .tm-legend-item b { font-weight: 500; color: var(--text); }
+
+    /* 热力 / 点阵 */
+    .ht-ctrl { display: flex; gap: 8px; margin-bottom: 8px; }
+    .ht-seg { display: flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+    .ht-seg button {
+      padding: 5px 10px; font-size: 12px; border: none; background: #fff; color: var(--sub);
+    }
+    .ht-seg button.on { background: var(--accent); color: #fff; }
+    .ht-grid { display: grid; gap: 1px; align-items: stretch; }
+    .ht-corner { }
+    .ht-barcell { height: 46px; display: flex; align-items: flex-end; margin-bottom: 4px; }
+    .ht-barcell i { display: block; width: 100%; border-radius: 2px 2px 0 0; }
+    .ht-day { font-size: 8px; color: var(--sub); line-height: 13px; text-align: right; padding-right: 2px; }
+    .ht-cell { height: 13px; padding: 0; }
+    .ht-cell i { display: block; width: 100%; height: 100%; border-radius: 2px; }
+    .ht-dot .ht-cell i { border-radius: 50%; transform: scale(.86); }
+    .ht-cat-labels { display: grid; gap: 1px; margin-top: 2px; }
+    .ht-cat-labels span {
+      writing-mode: vertical-rl; font-size: 9px; color: var(--sub);
+      height: 42px; overflow: hidden; text-align: center;
+    }
+    .ht-cal { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; }
+    .ht-cal-head { text-align: center; font-size: 10px; color: var(--sub); }
+    .ht-cal-blank { }
+    .ht-cal-cell {
+      aspect-ratio: 1 / 1; border-radius: 6px; display: flex;
+      align-items: center; justify-content: center; font-size: 10px; color: #fff;
+      text-shadow: 0 1px 1px rgba(0, 0, 0, .25);
+    }
+    .ht-dot .ht-cal-cell { border-radius: 50%; }
+    .ht-scale { margin-top: 6px; font-size: 11px; color: var(--sub); }
     .stat-block {
       margin-bottom: 14px;
       border-radius: 14px;
@@ -2976,15 +3007,15 @@
 
   // 图块 id 与默认顺序；还没做的先不显示
   const STATS_DEFAULT_ORDER = ['treemap', 'sankey', 'heat', 'stacked', 'summary'];
-  const STATS_READY = ['treemap', 'summary'];
+  const STATS_READY = ['treemap', 'heat', 'summary'];
 
   function statsSettings(data) {
     const s = (data.settings && data.settings.stats) || {};
-    return {
+    return Object.assign({}, s, {
       order: Array.isArray(s.order) && s.order.length ? s.order : STATS_DEFAULT_ORDER.slice(),
       hidden: Array.isArray(s.hidden) ? s.hidden : [],
       collapsed: Array.isArray(s.collapsed) ? s.collapsed : []
-    };
+    });
   }
 
   function saveStatsSettings(patch) {
@@ -3212,6 +3243,217 @@
     host.appendChild(legend);
   }
 
+  // ---------- 图块：热力 / 点阵 ----------
+
+  function daysInMonth(month) {
+    const [y, m] = month.split('-').map(Number);
+    return new Date(y, m, 0).getDate();
+  }
+
+  /** 把金额映射成一个颜色；hue 8 = 红系、210 = 蓝系 */
+  function heatColor(v, max, hue) {
+    if (!v) return '#f4f4f7';
+    const t = Math.sqrt(max > 0 ? Math.min(1, v / max) : 0);   // 开方：小额也能看出深浅
+    const light = 94 - t * 62;       // 0 → 94%（几乎白），最大 → 32%（深）
+    return 'hsl(' + hue + ', 68%, ' + light.toFixed(1) + '%)';
+  }
+
+  function heatSettings(data) {
+    const st = statsSettings(data);
+    const h = st.heat || {};
+    return {
+      shape: h.shape === 'dot' ? 'dot' : 'square',
+      mode: h.mode === 'calendar' ? 'calendar' : 'category'
+    };
+  }
+
+  function saveHeatSettings(patch) {
+    const data = loadData();
+    const st = statsSettings(data);
+    const heat = Object.assign({}, heatSettings(data), patch);
+    saveStatsSettings({ heat });
+  }
+
+  /** 图块：热力 / 点阵（方块↔圆点、类别↔日历 两个开关） */
+  function renderHeat(data, month, host) {
+    const heat = heatSettings(data);
+    const hue = heat.shape === 'dot' ? 210 : 8;
+
+    // 两个开关
+    const ctrl = document.createElement('div');
+    ctrl.className = 'ht-ctrl';
+
+    const seg = (items, current, onPick) => {
+      const box = document.createElement('div');
+      box.className = 'ht-seg';
+      for (const it of items) {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.textContent = it.label;
+        b.className = it.value === current ? 'on' : '';
+        b.addEventListener('click', () => onPick(it.value));
+        box.appendChild(b);
+      }
+      return box;
+    };
+
+    ctrl.appendChild(seg(
+      [{ value: 'square', label: '方块' }, { value: 'dot', label: '圆点' }],
+      heat.shape,
+      v => saveHeatSettings({ shape: v })
+    ));
+    ctrl.appendChild(seg(
+      [{ value: 'category', label: '按类别' }, { value: 'calendar', label: '日历' }],
+      heat.mode,
+      v => saveHeatSettings({ mode: v })
+    ));
+    host.appendChild(ctrl);
+
+    if (heat.mode === 'calendar') renderHeatCalendar(data, month, host, hue);
+    else renderHeatCategory(data, month, host, hue);
+  }
+
+  /** 类别模式：竖轴 = 日期，横轴 = 大类（按金额从大到小），顶部柱状汇总 */
+  function renderHeatCategory(data, month, host, hue) {
+    const rows = pivot({
+      dim: 'day', dim2: 'category', level: 2, metric: 'out',
+      from: month + '-01', to: month + '-99'
+    }).rows;
+
+    if (rows.length === 0) {
+      const empty = document.createElement('div');
+      empty.className = 'empty';
+      empty.textContent = '这个月还没有支出';
+      host.appendChild(empty);
+      return;
+    }
+
+    const totals = new Map();
+    const cells = new Map();
+    for (const r of rows) {
+      totals.set(r.key2, (totals.get(r.key2) || 0) + r.value);
+      cells.set(r.key1 + '|' + r.key2, r.value);
+    }
+
+    const cats = [...totals.entries()].sort((a, b) => b[1] - a[1]);
+    const n = cats.length;
+    const dayTotal = new Map();
+    for (const r of rows) dayTotal.set(r.key1, (dayTotal.get(r.key1) || 0) + r.value);
+
+    const maxCell = Math.max(...rows.map(r => r.value));
+    const maxBar = Math.max(...cats.map(c => c[1]));
+    const days = daysInMonth(month);
+
+    const grid = document.createElement('div');
+    grid.className = 'ht-grid' + (hue === 210 ? ' ht-dot' : '');
+    grid.style.gridTemplateColumns = '16px repeat(' + n + ', 1fr)';
+
+    // 第一行：顶部柱状（按金额从大到小）
+    const corner = document.createElement('div');
+    corner.className = 'ht-corner';
+    grid.appendChild(corner);
+
+    for (const [key, total] of cats) {
+      const cell = document.createElement('div');
+      cell.className = 'ht-barcell';
+      const bar = document.createElement('i');
+      bar.style.height = Math.max(6, (total / maxBar) * 100) + '%';
+      bar.style.background = heatColor(total, maxBar, hue);
+      cell.appendChild(bar);
+      cell.title = cats.find(c => c[0] === key)[0] + ' ' + formatMoney(total);
+      grid.appendChild(cell);
+    }
+
+    // 每天一行
+    for (let d = 1; d <= days; d++) {
+      const key = month + '-' + String(d).padStart(2, '0');
+
+      const label = document.createElement('div');
+      label.className = 'ht-day';
+      label.textContent = String(d);
+      grid.appendChild(label);
+
+      for (const [catKey] of cats) {
+        const v = cells.get(key + '|' + catKey) || 0;
+        const cell = document.createElement('div');
+        cell.className = 'ht-cell';
+        const dot = document.createElement('i');
+        dot.style.background = heatColor(v, maxCell, hue);
+        cell.appendChild(dot);
+        if (v) cell.title = d + ' 日 ' + formatMoney(v);
+        grid.appendChild(cell);
+      }
+    }
+
+    host.appendChild(grid);
+
+    // 底部：大类名字（竖排）
+    const labels = document.createElement('div');
+    labels.className = 'ht-cat-labels';
+    labels.style.gridTemplateColumns = '16px repeat(' + n + ', 1fr)';
+    const blank = document.createElement('span');
+    labels.appendChild(blank);
+    for (const [catKey] of cats) {
+      const s = document.createElement('span');
+      const c = data.categories.find(x => x.id === catKey);
+      s.textContent = c ? c.name : '未分类';
+      labels.appendChild(s);
+    }
+    host.appendChild(labels);
+  }
+
+  /** 日历模式：7 列（周一…周日），格子 = 日期，颜色 = 当天支出 */
+  function renderHeatCalendar(data, month, host, hue) {
+    const rows = pivot({
+      dim: 'day', metric: 'out',
+      from: month + '-01', to: month + '-99'
+    }).rows;
+
+    const byDay = new Map();
+    for (const r of rows) byDay.set(r.key1, r.value);
+    const maxDay = rows.length ? Math.max(...rows.map(r => r.value)) : 0;
+
+    const [y, m] = month.split('-').map(Number);
+    const first = new Date(y, m - 1, 1);
+    const offset = (first.getDay() + 6) % 7;   // 周一 = 0
+    const days = daysInMonth(month);
+
+    const cal = document.createElement('div');
+    cal.className = 'ht-cal' + (hue === 210 ? ' ht-dot' : '');
+
+    for (const w of ['一', '二', '三', '四', '五', '六', '日']) {
+      const cell = document.createElement('div');
+      cell.className = 'ht-cal-head';
+      cell.textContent = w;
+      cal.appendChild(cell);
+    }
+
+    for (let i = 0; i < offset; i++) {
+      const blank = document.createElement('div');
+      blank.className = 'ht-cal-blank';
+      cal.appendChild(blank);
+    }
+
+    for (let d = 1; d <= days; d++) {
+      const key = month + '-' + String(d).padStart(2, '0');
+      const v = byDay.get(key) || 0;
+
+      const cell = document.createElement('div');
+      cell.className = 'ht-cal-cell';
+      cell.style.background = heatColor(v, maxDay, hue);
+      cell.textContent = String(d);
+      if (v) cell.title = d + ' 日 ' + formatMoney(v);
+      cal.appendChild(cell);
+    }
+
+    host.appendChild(cal);
+
+    const tip = document.createElement('div');
+    tip.className = 'ht-scale';
+    tip.textContent = maxDay ? '最多的一天 ' + formatMoney(maxDay) : '这个月还没有支出';
+    host.appendChild(tip);
+  }
+
   /** 本月分项：支出 / 收入 / 校准 / 人情往来（沿用原来的四块） */
   function renderSummary(data, month, host) {
     const list = data.txns.filter(t => (t.date || '').startsWith(month));
@@ -3260,6 +3502,8 @@
 
       if (id === 'treemap') {
         addStatsBlock('treemap', '分类结构 · 矩形树图', body => renderTreemap(data, month, body));
+      } else if (id === 'heat') {
+        addStatsBlock('heat', '热力 / 点阵', body => renderHeat(data, month, body));
       } else if (id === 'summary') {
         addStatsBlock('summary', '本月分项', body => renderSummary(data, month, body));
       }
