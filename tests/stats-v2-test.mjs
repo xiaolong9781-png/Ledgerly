@@ -116,7 +116,7 @@ check(q('loadData().settings.stats.heat.shape') === 'dot', '形状存进 setting
 // 9. 堆叠面积：默认按账户；切到按大类
 check(doc.querySelectorAll('.st-area').length === 1, '堆叠面积画出了 SVG');
 const stackPaths = doc.querySelectorAll('.st-area path').length;
-check(stackPaths >= 2, '至少有一层面积 + 一条顶线', stackPaths);
+check(stackPaths >= 1, '至少有一层面积（顶线不画，只在图例里）', stackPaths);
 const stackLegend = [...doc.querySelectorAll('.st-block[data-block="stacked"] .tm-legend-item')]
   .map(e => e.textContent.replace(/\s+/g, ' ').trim());
 check(stackLegend.length >= 1, '堆叠面积有图例', stackLegend.join(' / '));

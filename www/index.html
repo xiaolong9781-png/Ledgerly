@@ -3652,17 +3652,7 @@
       svg.appendChild(path);
     });
 
-    // 顶线：账户模式是总资产，大类模式是当天总支出
-    let line = '';
-    for (let i = 0; i < days; i++) {
-      line += (i === 0 ? 'M' : 'L') + xAt(i).toFixed(2) + ',' + yAt(totals[i]).toFixed(2) + ' ';
-    }
-    const outline = document.createElementNS(NS, 'path');
-    outline.setAttribute('d', line);
-    outline.setAttribute('fill', 'none');
-    outline.setAttribute('stroke', '#3a3a3c');
-    outline.setAttribute('stroke-width', '1.5');
-    svg.appendChild(outline);
+    // 顶线不画（只在图例里给数字），避免在图里多出一条黑线干扰面积
 
     // x 轴：每隔 5 天标一个
     for (let d = 1; d <= days; d++) {
