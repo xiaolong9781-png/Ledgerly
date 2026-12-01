@@ -548,6 +548,8 @@
     }
     .ht-dot .ht-cal-cell { border-radius: 50%; }
     .ht-scale { margin-top: 6px; font-size: 11px; color: var(--sub); }
+    .st-area { display: block; width: 100%; height: 200px; }
+    .st-axis { font-size: 9px; fill: var(--sub); }
     .stat-block {
       margin-bottom: 14px;
       border-radius: 14px;
@@ -3017,7 +3019,7 @@
 
   // 图块 id 与默认顺序；还没做的先不显示
   const STATS_DEFAULT_ORDER = ['treemap', 'sankey', 'heat', 'stacked', 'summary'];
-  const STATS_READY = ['treemap', 'heat', 'summary'];
+  const STATS_READY = ['treemap', 'heat', 'stacked', 'summary'];
 
   function statsSettings(data) {
     const s = (data.settings && data.settings.stats) || {};
@@ -3465,6 +3467,251 @@
     host.appendChild(tip);
   }
 
+  // ---------- 图块：堆叠面积 ----------
+
+  function stackSettings(data) {
+    const st = statsSettings(data);
+    const s = st.stack || {};
+    return { mode: s.mode === 'category' ? 'category' : 'account' };
+  }
+
+  function saveStackSettings(patch) {
+    const data = loadData();
+    const st = statsSettings(data);
+    saveStatsSettings({ stack: Object.assign({}, stackSettings(data), patch) });
+  }
+
+  /** 每天的序列：账户模式=每个账户的余额走势；大类模式=每个大类当天的支出 */
+  function stackSeries(data, month, mode) {
+    const days = daysInMonth(month);
+    const dayKeys = Array.from({ length: days }, (_, i) => month + '-' + String(i + 1).padStart(2, '0'));
+
+    if (mode === 'account') {
+      const accounts = myAccounts(data).filter(a => !a.archived);
+      const opening = new Map(accounts.map(a => [a.id, a.initialBalance]));
+      const daily = new Map(accounts.map(a => [a.id, new Array(days).fill(0)]));
+
+      for (const t of data.txns) {
+        const date = String(t.date || '');
+        if (!date) continue;
+
+        if (date < month) {
+          for (const p of effectivePostings(t)) {
+            if (opening.has(p.accountId)) opening.set(p.accountId, opening.get(p.accountId) + p.delta);
+          }
+        } else if (date.startsWith(month)) {
+          const idx = Number(date.slice(8, 10)) - 1;
+          if (idx >= 0 && idx < days) {
+            for (const p of effectivePostings(t)) {
+              if (daily.has(p.accountId)) daily.get(p.accountId)[idx] += p.delta;
+            }
+          }
+        }
+      }
+
+      return accounts.map(a => {
+        let bal = opening.get(a.id);
+        return {
+          key: a.id,
+          label: a.name,
+          end: bal + daily.get(a.id).reduce((s, v) => s + v, 0),
+          series: daily.get(a.id).map(v => (bal += v))
+        };
+      }).filter(s => s.end !== 0 || s.series.some(v => v !== 0))
+        .sort((a, b) => b.end - a.end);
+    }
+
+    const rows = pivot({
+      dim: 'day', dim2: 'category', level: 2, metric: 'out',
+      from: month + '-01', to: month + '-99'
+    }).rows;
+
+    const byCat = new Map();
+    for (const r of rows) {
+      const idx = Number(r.key1.slice(8, 10)) - 1;
+      if (idx < 0 || idx >= days) continue;
+      const c = data.categories.find(x => x.id === r.key2);
+      const row = byCat.get(r.key2) || { key: r.key2, label: c ? c.name : '未分类', total: 0, series: new Array(days).fill(0) };
+      row.series[idx] += r.value;
+      row.total += r.value;
+      byCat.set(r.key2, row);
+    }
+
+    return [...byCat.values()].sort((a, b) => b.total - a.total);
+  }
+
+  const STACK_COLORS = ['#4e79a7', '#f28e2b', '#e15759', '#76b7b2', '#59a14f', '#edc948', '#b07aa1', '#ff9da7', '#9c755f', '#bab0ac'];
+
+  function renderStacked(data, month, host) {
+    const cfg = stackSettings(data);
+
+    const ctrl = document.createElement('div');
+    ctrl.className = 'ht-ctrl';
+    const seg = document.createElement('div');
+    seg.className = 'ht-seg';
+    for (const it of [{ value: 'account', label: '按账户' }, { value: 'category', label: '按大类' }]) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.textContent = it.label;
+      b.className = it.value === cfg.mode ? 'on' : '';
+      b.addEventListener('click', () => saveStackSettings({ mode: it.value }));
+      seg.appendChild(b);
+    }
+    ctrl.appendChild(seg);
+    host.appendChild(ctrl);
+
+    const series = stackSeries(data, month, cfg.mode);
+    if (series.length === 0) {
+      const empty = document.createElement('div');
+      empty.className = 'empty';
+      empty.textContent = cfg.mode === 'account' ? '这个月还没有账户流水' : '这个月还没有支出';
+      host.appendChild(empty);
+      return;
+    }
+
+    const days = series[0].series.length;
+    const W = host.clientWidth || 360;
+    const H = 200;
+    const PAD = { l: 2, r: 2, t: 10, b: 16 };
+
+    const totals = new Array(days).fill(0);
+    for (const s of series) for (let i = 0; i < days; i++) totals[i] += s.series[i];
+
+    // 正负分开叠：正的在 0 轴上面往上走，负的在 0 轴下面往下走
+    let maxTop = 0;
+    let minBottom = 0;
+    {
+      const p = new Array(days).fill(0);
+      const n = new Array(days).fill(0);
+      for (const s of series) {
+        for (let i = 0; i < days; i++) {
+          const v = s.series[i];
+          if (v >= 0) { p[i] += v; maxTop = Math.max(maxTop, p[i]); }
+          else { n[i] += v; minBottom = Math.min(minBottom, n[i]); }
+        }
+      }
+    }
+
+    const maxY = Math.max(maxTop, 1);
+    const minY = Math.min(minBottom, 0);
+    const span = maxY - minY || 1;
+
+    const xAt = (i) => PAD.l + (days <= 1 ? 0 : (i / (days - 1)) * (W - PAD.l - PAD.r));
+    const yAt = (v) => PAD.t + (1 - (v - minY) / span) * (H - PAD.t - PAD.b);
+
+    const NS = 'http://www.w3.org/2000/svg';
+    const svg = document.createElementNS(NS, 'svg');
+    svg.setAttribute('class', 'st-area');
+    svg.setAttribute('viewBox', '0 0 ' + W + ' ' + H);
+    svg.setAttribute('preserveAspectRatio', 'none');
+
+    // 0 轴（有负数时才画）
+    if (minY < 0) {
+      const zero = document.createElementNS(NS, 'line');
+      zero.setAttribute('x1', String(PAD.l));
+      zero.setAttribute('x2', String(W - PAD.r));
+      zero.setAttribute('y1', yAt(0).toFixed(2));
+      zero.setAttribute('y2', yAt(0).toFixed(2));
+      zero.setAttribute('stroke', '#c7c7cc');
+      zero.setAttribute('stroke-width', '0.8');
+      svg.appendChild(zero);
+    }
+
+    const posBase = new Array(days).fill(0);
+    const negBase = new Array(days).fill(0);
+
+    series.forEach((s, idx) => {
+      const color = STACK_COLORS[idx % STACK_COLORS.length];
+      const top = new Array(days).fill(0);
+      const baseArr = new Array(days).fill(0);
+
+      for (let i = 0; i < days; i++) {
+        const v = s.series[i];
+        baseArr[i] = v >= 0 ? posBase[i] : negBase[i];
+        top[i] = baseArr[i] + v;
+        if (v >= 0) posBase[i] = top[i];
+        else negBase[i] = top[i];
+      }
+
+      let d = '';
+      for (let i = 0; i < days; i++) {
+        d += (i === 0 ? 'M' : 'L') + xAt(i).toFixed(2) + ',' + yAt(top[i]).toFixed(2) + ' ';
+      }
+      for (let i = days - 1; i >= 0; i--) {
+        d += 'L' + xAt(i).toFixed(2) + ',' + yAt(baseArr[i]).toFixed(2) + ' ';
+      }
+      d += 'Z';
+
+      const path = document.createElementNS(NS, 'path');
+      path.setAttribute('d', d);
+      path.setAttribute('fill', color);
+      path.setAttribute('opacity', '0.85');
+      const tip = document.createElementNS(NS, 'title');
+      tip.textContent = s.label + '：' + formatMoney(s.end != null ? s.end : s.total);
+      path.appendChild(tip);
+      svg.appendChild(path);
+    });
+
+    // 顶线：账户模式是总资产，大类模式是当天总支出
+    let line = '';
+    for (let i = 0; i < days; i++) {
+      line += (i === 0 ? 'M' : 'L') + xAt(i).toFixed(2) + ',' + yAt(totals[i]).toFixed(2) + ' ';
+    }
+    const outline = document.createElementNS(NS, 'path');
+    outline.setAttribute('d', line);
+    outline.setAttribute('fill', 'none');
+    outline.setAttribute('stroke', '#3a3a3c');
+    outline.setAttribute('stroke-width', '1.5');
+    svg.appendChild(outline);
+
+    // x 轴：每隔 5 天标一个
+    for (let d = 1; d <= days; d++) {
+      if (d !== 1 && d % 5 !== 0 && d !== days) continue;
+      const t = document.createElementNS(NS, 'text');
+      t.setAttribute('x', xAt(d - 1).toFixed(1));
+      t.setAttribute('y', String(H - 4));
+      t.setAttribute('text-anchor', d === 1 ? 'start' : d === days ? 'end' : 'middle');
+      t.setAttribute('class', 'st-axis');
+      t.textContent = String(d);
+      svg.appendChild(t);
+    }
+
+    host.appendChild(svg);
+
+    // 图例：第一项是顶线（账户模式=总资产，大类模式=当天总支出）
+    const legend = document.createElement('div');
+    legend.className = 'tm-legend';
+
+    const totalItem = document.createElement('div');
+    totalItem.className = 'tm-legend-item';
+    const totalDot = document.createElement('i');
+    totalDot.style.background = '#3a3a3c';
+    const totalName = document.createElement('span');
+    totalName.textContent = cfg.mode === 'account' ? '总资产（月末）' : '全月支出';
+    const totalVal = document.createElement('b');
+    totalVal.textContent = formatMoney(cfg.mode === 'account' ? totals[days - 1] : totals.reduce((s, v) => s + v, 0));
+    totalItem.appendChild(totalDot);
+    totalItem.appendChild(totalName);
+    totalItem.appendChild(totalVal);
+    legend.appendChild(totalItem);
+
+    series.forEach((s, idx) => {
+      const item = document.createElement('div');
+      item.className = 'tm-legend-item';
+      const dot = document.createElement('i');
+      dot.style.background = STACK_COLORS[idx % STACK_COLORS.length];
+      const name = document.createElement('span');
+      name.textContent = s.label;
+      const val = document.createElement('b');
+      val.textContent = formatMoney(s.end != null ? s.end : s.total);
+      item.appendChild(dot);
+      item.appendChild(name);
+      item.appendChild(val);
+      legend.appendChild(item);
+    });
+    host.appendChild(legend);
+  }
+
   /** 本月分项：支出 / 收入 / 校准 / 人情往来（沿用原来的四块） */
   function renderSummary(data, month, host) {
     const list = data.txns.filter(t => (t.date || '').startsWith(month));
@@ -3515,6 +3762,8 @@
         addStatsBlock('treemap', '分类结构 · 矩形树图', body => renderTreemap(data, month, body));
       } else if (id === 'heat') {
         addStatsBlock('heat', '热力 / 点阵', body => renderHeat(data, month, body));
+      } else if (id === 'stacked') {
+        addStatsBlock('stacked', '堆叠面积', body => renderStacked(data, month, body));
       } else if (id === 'summary') {
         addStatsBlock('summary', '本月分项', body => renderSummary(data, month, body));
       }

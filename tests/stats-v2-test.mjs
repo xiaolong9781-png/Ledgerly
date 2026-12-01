@@ -52,12 +52,13 @@ await wait(400);
 window.eval("currentTab = 'stats'; ledgerMonth = '2026-11'; render();");
 await wait(200);
 
-// 1. 页面结构：三个图块（矩形树图 + 热力/点阵 + 本月分项）
+// 1. 页面结构：四个图块（矩形树图 + 热力/点阵 + 堆叠面积 + 本月分项）
 const blocks = [...doc.querySelectorAll('.st-block')];
-check(blocks.length === 3, '统计页有三个图块', blocks.map(b => b.dataset.block).join('/'));
+check(blocks.length === 4, '统计页有四个图块', blocks.map(b => b.dataset.block).join('/'));
 check(blocks[0].dataset.block === 'treemap', '第一个是矩形树图', blocks[0].dataset.block);
 check(blocks[1].dataset.block === 'heat', '第二个是热力/点阵', blocks[1].dataset.block);
-check(blocks[2].dataset.block === 'summary', '第三个是本月分项', blocks[2].dataset.block);
+check(blocks[2].dataset.block === 'stacked', '第三个是堆叠面积', blocks[2].dataset.block);
+check(blocks[3].dataset.block === 'summary', '第四个是本月分项', blocks[3].dataset.block);
 
 // 2. 矩形树图：两个大块（食 80、衣 20），三个小块；面积不被标题条占用
 const tops = [...doc.querySelectorAll('.tm-top')];
@@ -65,7 +66,7 @@ check(tops.length === 2, '两个大类块', tops.length);
 const leaves = [...doc.querySelectorAll('.tm-leaf')];
 check(leaves.length === 3, '三个二级小块（午餐/买菜/袜子）', leaves.length);
 
-const legend = [...doc.querySelectorAll('.tm-legend-item')].map(e => e.textContent.replace(/\s+/g, ' ').trim());
+const legend = [...doc.querySelectorAll('.st-block[data-block="treemap"] .tm-legend-item')].map(e => e.textContent.replace(/\s+/g, ' ').trim());
 check(legend.length === 2 && legend.some(t => t.indexOf('食') === 0) && legend.some(t => t.indexOf('衣') === 0),
   '大类名字在下面的图例里', legend.join(' / '));
 
@@ -92,25 +93,43 @@ const oldBlocks = [...doc.querySelectorAll('.stat-block')];
 check(oldBlocks.length >= 2, '分项里有支出/收入块', oldBlocks.length);
 
 // 6. 热力/点阵：默认「方块 + 按类别」
-check(doc.querySelectorAll('.ht-ctrl').length === 1, '热力块有两个开关');
-check(doc.querySelectorAll('.ht-grid').length === 1, '默认是类别模式（网格）');
+check(doc.querySelectorAll('.st-block[data-block="heat"] .ht-ctrl').length === 1, '热力块有两个开关');
+check(doc.querySelectorAll('.st-block[data-block="heat"] .ht-grid').length === 1, '默认是类别模式（网格）');
 const heatCells = doc.querySelectorAll('.ht-grid .ht-cell').length;
 check(heatCells === 30 * 2, '类别模式：30 天 × 2 个大类 = 60 格', heatCells);
 check(doc.querySelectorAll('.ht-barcell').length === 2, '顶部有 2 个柱状（每个大类一根）', doc.querySelectorAll('.ht-barcell').length);
 
 // 7. 切到日历模式
-const calBtn = [...doc.querySelectorAll('.ht-seg button')].find(b => b.textContent === '日历');
+const calBtn = [...doc.querySelectorAll('.st-block[data-block="heat"] .ht-seg button')].find(b => b.textContent === '日历');
 calBtn.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
 await wait(150);
 check(doc.querySelectorAll('.ht-cal').length === 1, '切到日历模式');
 check(doc.querySelectorAll('.ht-cal-cell').length === 30, '日历有 30 个日期格', doc.querySelectorAll('.ht-cal-cell').length);
 
 // 8. 切成圆点
-const dotBtn = [...doc.querySelectorAll('.ht-seg button')].find(b => b.textContent === '圆点');
+const dotBtn = [...doc.querySelectorAll('.st-block[data-block="heat"] .ht-seg button')].find(b => b.textContent === '圆点');
 dotBtn.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
 await wait(150);
 check(doc.querySelector('.ht-cal.ht-dot, .ht-cal.ht-dot') !== null || doc.querySelector('.ht-dot') !== null, '切成圆点后带 ht-dot 样式');
 check(q('loadData().settings.stats.heat.shape') === 'dot', '形状存进 settings.stats.heat', JSON.stringify(q('loadData().settings.stats.heat')));
+
+// 9. 堆叠面积：默认按账户；切到按大类
+check(doc.querySelectorAll('.st-area').length === 1, '堆叠面积画出了 SVG');
+const stackPaths = doc.querySelectorAll('.st-area path').length;
+check(stackPaths >= 2, '至少有一层面积 + 一条顶线', stackPaths);
+const stackLegend = [...doc.querySelectorAll('.st-block[data-block="stacked"] .tm-legend-item')]
+  .map(e => e.textContent.replace(/\s+/g, ' ').trim());
+check(stackLegend.length >= 1, '堆叠面积有图例', stackLegend.join(' / '));
+
+const catBtn = [...doc.querySelectorAll('.st-block[data-block="stacked"] .ht-seg button')]
+  .find(b => b.textContent === '按大类');
+catBtn.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+await wait(150);
+check(q('loadData().settings.stats.stack.mode') === 'category', '切到按大类并存进设置', JSON.stringify(q('loadData().settings.stats.stack')));
+const catLegend = [...doc.querySelectorAll('.st-block[data-block="stacked"] .tm-legend-item')]
+  .map(e => e.textContent.replace(/\s+/g, ' ').trim());
+check(catLegend.some(t => t.indexOf('食') === 0) && catLegend.some(t => t.indexOf('衣') === 0),
+  '大类模式图例是食 / 衣', catLegend.join(' / '));
 
 console.log('');
 console.log(failed === 0 ? '全部通过' : failed + ' 项没过');
