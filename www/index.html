@@ -671,7 +671,7 @@
     /* 宽屏：内容按手机宽度居中，两边留空 */
     @media (min-width: 760px) {
       #list { max-width: 520px; margin-left: auto; margin-right: auto; }
-      .bottom-nav { max-width: 520px; margin-left: auto; margin-right: auto; }
+      .bottom-nav { width: 100%; max-width: 520px; margin-left: auto; margin-right: auto; }
     }
   </style>
 </head>
@@ -3772,25 +3772,55 @@
 
   function renderStats() {
     const data = loadData();
-    const month = ledgerMonth || currentMonthStr();
+    let month = ledgerMonth || currentMonthStr();
+
+    // 当前月没数据时，自动落到最近有数据的月份，别一进来空着
+    const hasData = (m) => data.txns.some(t => String(t.date || '').startsWith(m));
+    if (!hasData(month)) {
+      const months = data.txns.map(t => String(t.date || '').slice(0, 7)).filter(Boolean).sort();
+      if (months.length) {
+        month = months[months.length - 1];
+        ledgerMonth = month;
+      }
+    }
 
     // 整页按容器宽度等比缩放：以手机 390 为基准，宽屏按比例放大
     const baseW = listEl.clientWidth || 390;
     const s = Math.min(1.6, Math.max(0.85, baseW / 390));
     listEl.style.setProperty('--s', s.toFixed(3));
 
-    // 顶部月份
+    // 顶部月份：可以左右翻，也能点开月份选择
     const parts = month.split('-');
     const head = document.createElement('div');
     head.className = 'month-bar';
     head.style.justifyContent = 'center';
 
+    const prev = document.createElement('button');
+    prev.className = 'month-arrow';
+    prev.type = 'button';
+    prev.textContent = '‹';
+    prev.addEventListener('click', () => {
+      ledgerMonth = shiftMonth(month, -1);
+      render();
+    });
+
     const label = document.createElement('div');
     label.className = 'month-label';
-    label.style.cursor = 'default';
     label.textContent = parts[0] + ' 年 ' + Number(parts[1]) + ' 月';
+    label.addEventListener('click', () => openMonthPicker());
 
+    const next = document.createElement('button');
+    next.className = 'month-arrow';
+    next.type = 'button';
+    next.textContent = '›';
+    next.addEventListener('click', () => {
+      ledgerMonth = shiftMonth(month, 1);
+      render();
+    });
+
+    head.appendChild(prev);
     head.appendChild(label);
+    head.appendChild(next);
     listEl.appendChild(head);
 
     const st = statsSettings(data);

@@ -142,6 +142,14 @@ const stackSvg = doc.querySelector('.st-area');
 check(stackSvg && Math.abs(parseFloat(stackSvg.getAttribute('viewBox').split(' ')[3]) - 200 * s) < 1,
   '堆叠面积高度跟着放大', stackSvg && stackSvg.getAttribute('viewBox'));
 
+// 11. 默认月份：当前月没数据时自动落到最近有数据的月份，并同步给首页
+window.eval("ledgerMonth = null; currentTab = 'stats'; render();");
+await wait(200);
+const monthLabel = doc.querySelector('.month-label').textContent;
+check(monthLabel.indexOf('11 月') > 0, '没数据时自动跳到最近有数据的月份', monthLabel);
+check(q('ledgerMonth') === '2026-11', '月份同步给首页', q('ledgerMonth'));
+check(doc.querySelectorAll('.month-bar button').length === 2, '统计页有左右翻月按钮', doc.querySelectorAll('.month-bar button').length);
+
 console.log('');
 console.log(failed === 0 ? '全部通过' : failed + ' 项没过');
 process.exit(failed === 0 ? 0 : 1);
