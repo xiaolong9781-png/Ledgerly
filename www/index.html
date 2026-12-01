@@ -670,8 +670,8 @@
 
     /* 宽屏：内容按手机宽度居中，两边留空 */
     @media (min-width: 760px) {
-      #list { max-width: 520px; margin-left: auto; margin-right: auto; }
-      .bottom-nav { width: 100%; max-width: 520px; margin-left: auto; margin-right: auto; }
+      #list { width: 62vw; max-width: 1180px; margin-left: auto; margin-right: auto; }
+      .bottom-nav { width: 62vw; max-width: 1180px; margin-left: auto; margin-right: auto; }
     }
   </style>
 </head>
@@ -3786,7 +3786,7 @@
 
     // 整页按容器宽度等比缩放：以手机 390 为基准，宽屏按比例放大
     const baseW = listEl.clientWidth || 390;
-    const s = Math.min(1.6, Math.max(0.85, baseW / 390));
+    const s = Math.min(3.2, Math.max(0.85, baseW / 390));
     listEl.style.setProperty('--s', s.toFixed(3));
 
     // 顶部月份：可以左右翻，也能点开月份选择
