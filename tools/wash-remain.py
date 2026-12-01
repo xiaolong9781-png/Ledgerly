@@ -42,10 +42,10 @@ for r in rows:
     note = get(r, 9)
     money = f"{amount:.2f}"
 
-    def move(frm, to, quiet=True, extra=""):
-        """转账一行；quiet=True 时备注里写「不计入流水」"""
-        n = " · ".join(x for x in [note, "不计入流水" if quiet else "", extra] if x)
-        return [date, "转账", money, "", "", "", frm, to, n]
+    def move(frm, to, typ="转账", extra=""):
+        """一行账户对账户；人情往外掏的也是真钱，所以计入流水=是"""
+        n = " · ".join(x for x in [note, extra] if x)
+        return [date, typ, money, "", "", "", frm, to, "是", n]
 
     new, why = None, ""
 
@@ -54,28 +54,28 @@ for r in rows:
         new, why = move("妈妈", acc, quiet=False), "妈妈给钱→转账"
     # 2) 送礼人情：孝敬长辈、给妈妈的，转给妈妈
     elif cat == "送礼人情" and (sub == "孝敬长辈" or "妈" in note):
-        new, why = move(acc, "妈妈"), "送礼/孝敬→转账（妈妈）"
+        new, why = move(acc, "妈妈", "人情"), "送礼/孝敬→人情（妈妈）"
     # 3) 请客吃饭、送礼、礼物 → 人情往来（张三）
     elif cat == "送礼人情" or (cat == "食品餐饮" and sub == "请客吃饭"):
-        new, why = move(acc, "张三"), "送礼/请客→转账（张三）"
+        new, why = move(acc, "张三", "人情"), "送礼/请客→人情（张三）"
     # 4) 工资、兼职、其它收入 → 收入 / 兼职
     elif cat == "收入" and sub in ("工资", "兼职外快", "其他"):
-        new, why = [date, "收入", money, "收入", "兼职", acc, "", "", note], "工资/收入→收入·兼职"
+        new, why = [date, "收入", money, "收入", "兼职", acc, "", "", "是", note], "工资/收入→收入·兼职"
     # 5) 生鲜食品 → 食 / 做饭
     elif sub == "生鲜食品":
-        new, why = [date, "支出", money, "食", "做饭", acc, "", "", note], "生鲜→做饭"
+        new, why = [date, "支出", money, "食", "做饭", acc, "", "", "是", note], "生鲜→做饭"
     # 6) 日常家居 → 杂 / 日用百货
     elif sub == "日常家居":
-        new, why = [date, "支出", money, "杂", "日用百货", acc, "", "", note], "日常家居→日用百货"
+        new, why = [date, "支出", money, "杂", "日用百货", acc, "", "", "是", note], "日常家居→日用百货"
     # 7) 装饰类 → 娱 / 花鸟
     elif sub in ("装修装饰", "家具装饰盆栽"):
-        new, why = [date, "支出", money, "娱", "花鸟", acc, "", "", note], "装饰→花鸟"
+        new, why = [date, "支出", money, "娱", "花鸟", acc, "", "", "是", note], "装饰→花鸟"
     # 8) 其他（支出）→ 杂 大类
     elif cat == "其他":
-        new, why = [date, "支出", money, "杂", "", acc, "", "", note], "其他→杂"
+        new, why = [date, "支出", money, "杂", "", acc, "", "", "是", note], "其他→杂"
     # 9) 0 元退款行
     elif amount == 0:
-        new, why = [date, "支出", "0.00", "娱", "KTV", acc, "", "", "ktv · 退款 39"], "0 元退款→娱/KTV"
+        new, why = [date, "支出", "0.00", "娱", "KTV", acc, "", "", "是", "ktv · 退款 39"], "0 元退款→娱/KTV"
 
     if new:
         washed.append(new)
