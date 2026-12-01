@@ -131,6 +131,17 @@ const catLegend = [...doc.querySelectorAll('.st-block[data-block="stacked"] .tm-
 check(catLegend.some(t => t.indexOf('食') === 0) && catLegend.some(t => t.indexOf('衣') === 0),
   '大类模式图例是食 / 衣', catLegend.join(' / '));
 
+// 10. 等比缩放：把容器宽度假装成 520（桌面），整页应放大到 520/390
+const listEl = doc.getElementById('list');
+Object.defineProperty(listEl, 'clientWidth', { configurable: true, get: () => 520 });
+window.eval("currentTab = 'stats'; ledgerMonth = '2026-11'; render();");
+await wait(200);
+const s = parseFloat(listEl.style.getPropertyValue('--s'));
+check(Math.abs(s - 520 / 390) < 0.01, '桌面宽度下缩放比 = 520/390', s);
+const stackSvg = doc.querySelector('.st-area');
+check(stackSvg && Math.abs(parseFloat(stackSvg.getAttribute('viewBox').split(' ')[3]) - 200 * s) < 1,
+  '堆叠面积高度跟着放大', stackSvg && stackSvg.getAttribute('viewBox'));
+
 console.log('');
 console.log(failed === 0 ? '全部通过' : failed + ' 项没过');
 process.exit(failed === 0 ? 0 : 1);

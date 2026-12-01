@@ -643,6 +643,36 @@
     }
     #list.slide-l { animation: slide-in-left .17s ease-out; }
     #list.slide-r { animation: slide-in-right .17s ease-out; }
+    /* ===== 统计图表：按容器宽度等比缩放（--s = 容器宽 / 390） ===== */
+    .st-treemap { height: calc(340px * var(--s, 1)); }
+    .tm-head {
+      height: calc(15px * var(--s, 1)); line-height: calc(15px * var(--s, 1));
+      font-size: calc(10px * var(--s, 1));
+    }
+    .tm-leaf span, .tm-leaf u { font-size: calc(10px * var(--s, 1)); }
+    .tm-leaf u { top: calc(13px * var(--s, 1)); }
+    .tm-legend { font-size: calc(12px * var(--s, 1)); }
+    .tm-legend-item i { width: calc(10px * var(--s, 1)); height: calc(10px * var(--s, 1)); }
+
+    .ht-amt { font-size: calc(7.5px * var(--s, 1)); line-height: calc(10px * var(--s, 1)); }
+    .ht-barcell { height: calc(54px * var(--s, 1)); }
+    .ht-dot .ht-bar { width: calc(11px * var(--s, 1)); }
+    .ht-cat-label { font-size: calc(9px * var(--s, 1)); }
+    .ht-day { font-size: calc(8px * var(--s, 1)); line-height: calc(13px * var(--s, 1)); }
+    .ht-cell { height: calc(13px * var(--s, 1)); }
+    .ht-dot .ht-cell i { width: calc(11px * var(--s, 1)); height: calc(11px * var(--s, 1)); }
+    .ht-cal-head { font-size: calc(10px * var(--s, 1)); }
+    .ht-cal-cell { font-size: calc(10px * var(--s, 1)); }
+    .ht-scale { font-size: calc(11px * var(--s, 1)); }
+
+    .st-area { height: calc(200px * var(--s, 1)); }
+    .st-axis { font-size: calc(9px * var(--s, 1)); }
+
+    /* 宽屏：内容按手机宽度居中，两边留空 */
+    @media (min-width: 760px) {
+      #list { max-width: 520px; margin-left: auto; margin-right: auto; }
+      .bottom-nav { max-width: 520px; margin-left: auto; margin-right: auto; }
+    }
   </style>
 </head>
 
@@ -3021,6 +3051,20 @@
   const STATS_DEFAULT_ORDER = ['treemap', 'sankey', 'heat', 'stacked', 'summary'];
   const STATS_READY = ['treemap', 'heat', 'stacked', 'summary'];
 
+  /** 统计页当前的等比缩放（1 = 手机 390 宽） */
+  function uiScale() {
+    const v = parseFloat(listEl.style.getPropertyValue('--s'));
+    return isFinite(v) && v > 0 ? v : 1;
+  }
+
+  let statsResizeTimer = null;
+  window.addEventListener('resize', () => {
+    clearTimeout(statsResizeTimer);
+    statsResizeTimer = setTimeout(() => {
+      if (currentTab === 'stats') render();
+    }, 200);
+  });
+
   function statsSettings(data) {
     const s = (data.settings && data.settings.stats) || {};
     return Object.assign({}, s, {
@@ -3359,7 +3403,7 @@
 
     // 第一行：柱状图，金额就顶在柱子头上（柱子顶着数字）
     grid.appendChild(document.createElement('div'));
-    const MAX_BAR = 38;
+    const MAX_BAR = 38 * uiScale();
     for (const [, total] of cats) {
       const cell = document.createElement('div');
       cell.className = 'ht-barcell';
@@ -3571,8 +3615,8 @@
 
     const days = series[0].series.length;
     const W = host.clientWidth || 360;
-    const H = 200;
-    const PAD = { l: 2, r: 2, t: 10, b: 16 };
+    const H = 200 * uiScale();
+    const PAD = { l: 2, r: 2, t: 10 * uiScale(), b: 16 * uiScale() };
 
     const totals = new Array(days).fill(0);
     for (const s of series) for (let i = 0; i < days; i++) totals[i] += s.series[i];
@@ -3729,6 +3773,11 @@
   function renderStats() {
     const data = loadData();
     const month = ledgerMonth || currentMonthStr();
+
+    // 整页按容器宽度等比缩放：以手机 390 为基准，宽屏按比例放大
+    const baseW = listEl.clientWidth || 390;
+    const s = Math.min(1.6, Math.max(0.85, baseW / 390));
+    listEl.style.setProperty('--s', s.toFixed(3));
 
     // 顶部月份
     const parts = month.split('-');
