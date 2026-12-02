@@ -41,4 +41,7 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- 应用内更新：允许本 App 拉起系统安装器装新版本 -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!-- WebView 定位：不装 Geolocation 插件，靠这两条权限 -->
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
 </manifest>
