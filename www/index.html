@@ -730,6 +730,7 @@
     }
     .stats-order-row button.off { color: var(--sub); }
     .st-note { white-space: pre-line; line-height: 1.7; }
+    .load-more { display: block; margin: 10px auto 4px; padding: 8px 14px; border: 1px solid var(--line); border-radius: 10px; background: #fff; color: var(--sub); font-size: 13px; }
   </style>
 </head>
 
@@ -1092,7 +1093,7 @@
   const DATA_FILE = 'ledgerly-data.json'; // App 私有目录里的备份文件
 
   // 界面左下角系统菜单里显示，跟 build.gradle 里的 versionName 对齐
-  const APP_VERSION = '1.9.6';
+  const APP_VERSION = '2.0.1';
 
   // ---------- 日志 / 埋点 ----------
   // 全部记在本机，只有点「上传日志到电脑」时才发到电脑。金额记精确值。
@@ -1164,6 +1165,9 @@
 
   function pcCandidates() {
     const list = [];
+    // 「检查更新」是原生插件发的，成功后会把电脑地址存进 update.base，那个地址一定通
+    const fromUpdate = localStorage.getItem('update.base');
+    if (fromUpdate) list.push(String(fromUpdate).replace(/\/$/, ''));
     const saved = localStorage.getItem('ledgerly.pc');
     if (saved) list.push(saved);
     if (/^https?:$/.test(location.protocol) && location.hostname !== 'localhost') list.push(location.origin);
@@ -2641,7 +2645,19 @@
       groups.get(d).push(t);
     }
 
-    for (const entry of groups) {
+    // 只铺前 N 条，剩下的点「显示更多」再加；账多也不卡
+    const sig = [ledgerMonth, filterAccountId, filterCategoryId, filterNote].join('|');
+    if (window.__ledgerSig !== sig) { window.__ledgerSig = sig; window.__ledgerShown = 20; }
+    const shownGroups = new Map();
+    let shownCount = 0;
+    for (const [d, arr] of groups) {
+      if (shownCount >= window.__ledgerShown) break;
+      const keep = arr.slice(0, window.__ledgerShown - shownCount);
+      shownGroups.set(d, keep);
+      shownCount += keep.length;
+    }
+
+    for (const entry of shownGroups) {
       const date = entry[0];
       const items = entry[1];
 
@@ -2737,6 +2753,18 @@
         row.appendChild(amt);
         box.appendChild(row);
       }
+    }
+
+    const more = list.length - shownCount;
+    if (more > 0) {
+      const btn = document.createElement('button');
+      btn.className = 'load-more';
+      btn.textContent = '显示更多（还有 ' + more + ' 条）';
+      btn.addEventListener('click', () => {
+        window.__ledgerShown += 20;
+        render();
+      });
+      box.appendChild(btn);
     }
   }
 
