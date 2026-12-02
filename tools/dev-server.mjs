@@ -110,6 +110,25 @@ const server = http.createServer(async (req, res) => {  const url = new URL(req.
     return;
   }
 
+  // 手机把日志传上来：按设备名+日期落成文本文件
+  if (pathname === '/api/log' && req.method === 'POST') {
+    try {
+      const body = await readBody(req);
+      const payload = JSON.parse(body.toString('utf8') || '{}');
+      const device = String(payload.device || 'device').replace(/[^\w\u4e00-\u9fa5-]/g, '_').slice(0, 40);
+      const day = String(payload.day || new Date().toISOString().slice(0, 10));
+      const dir = path.join(ROOT, 'logs');
+      fs.mkdirSync(dir, { recursive: true });
+      const file = path.join(dir, device + '-' + day + '.log');
+      const lines = Array.isArray(payload.entries) ? payload.entries.map((x) => JSON.stringify(x)).join('\n') : String(payload.text || '');
+      fs.appendFileSync(file, lines + '\n', 'utf8');
+      sendJson(res, 200, { ok: true, file: path.relative(ROOT, file), count: Array.isArray(payload.entries) ? payload.entries.length : 1 });
+    } catch (err) {
+      sendJson(res, 200, { ok: false, error: String(err.message || err) });
+    }
+    return;
+  }
+
   if (pathname === '/api/data') {
     if (req.method === 'GET') {
       try {

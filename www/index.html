@@ -1092,6 +1092,66 @@
   // 界面左下角系统菜单里显示，跟 build.gradle 里的 versionName 对齐
   const APP_VERSION = '1.9.1';
 
+  // ---------- 日志 / 埋点 ----------
+  // 全部记在本机，只有点「上传日志到电脑」时才发到电脑。金额记精确值。
+  const LOG_KEY = 'ledgerly.logs';
+  const LOG_MAX = 3000;
+
+  function track(event, props) {
+    try {
+      const arr = JSON.parse(localStorage.getItem(LOG_KEY) || '[]');
+      arr.push(Object.assign({ t: new Date().toISOString(), v: APP_VERSION, e: event }, props || {}));
+      while (arr.length > LOG_MAX) arr.shift();
+      localStorage.setItem(LOG_KEY, JSON.stringify(arr));
+      if (window.console && console.debug) console.debug('[log]', event, props || '');
+    } catch (err) {
+      /* 日志失败不能影响记账 */
+    }
+  }
+
+  // 电脑地址：网页版打开时自动记住；App 里用打包时写死的局域网地址
+  const PC_FALLBACK = 'http://192.168.1.100:8080';
+
+  function pcBase() {
+    const saved = localStorage.getItem('ledgerly.pc');
+    if (saved) return saved;
+    if (/^https?:$/.test(location.protocol) && location.hostname !== 'localhost') {
+      localStorage.setItem('ledgerly.pc', location.origin);
+      return location.origin;
+    }
+    return PC_FALLBACK;
+  }
+
+  async function uploadLogs() {
+    const entries = JSON.parse(localStorage.getItem(LOG_KEY) || '[]');
+    if (!entries.length) { alert('还没有日志'); return; }
+
+    const day = new Date().toISOString().slice(0, 10);
+    const device = (navigator.userAgent.match(/Android/) ? '手机' : '电脑') + '-' + (localStorage.getItem('ledgerly.device') || 'a');
+
+    try {
+      const res = await fetch(pcBase() + '/api/log', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ device: device, day: day, entries: entries })
+      });
+      const out = await res.json();
+      if (!out.ok) throw new Error(out.error || '电脑那边没写进去');
+      track('log_upload', { count: entries.length, file: out.file });
+      alert('已上传 ' + entries.length + ' 条日志\n电脑上的文件：' + out.file);
+    } catch (err) {
+      alert('上传失败：' + err.message + '\n确认手机和电脑在同一个 Wi-Fi，且电脑上的开发服务器开着。');
+    }
+  }
+
+  window.addEventListener('error', (ev) => {
+    track('error', { msg: String(ev.message || '').slice(0, 300), line: ev.lineno || 0 });
+  });
+
+  window.addEventListener('unhandledrejection', (ev) => {
+    track('error_promise', { msg: String((ev.reason && ev.reason.message) || ev.reason || '').slice(0, 300) });
+  });
+
   // 内存里的账本。App 跑起来时从 App 私有目录的文件加载，之后读写都在这里，
   // 每次保存再异步落回文件。浏览器 localStorage 只在纯浏览器测试时兜底。
   let memoryData = null;
@@ -2797,6 +2857,10 @@
       {
         text: '检查更新',
         run: checkUpdate
+      },
+      {
+        text: '上传日志到电脑',
+        run: uploadLogs
       },
       {
         text: '重置数据',
@@ -5061,6 +5125,7 @@
     currentTab = tab;
     expandedPath = [];
     closeSheet();
+    track('tab', { name: tab });
 
     for (const b of document.querySelectorAll('.bottom-nav button')) {
       b.classList.toggle('active', b.dataset.tab === tab);
@@ -5343,6 +5408,7 @@
       };
       attachGeo(txn);
       data.txns.push(txn);
+      track('txn_save', { kind: txn.kind, amount: txn.amount, counted: txn.counted !== false });
 
       saveData(data);
       closeSheet();
@@ -5369,6 +5435,7 @@
     };
     attachGeo(txn);
     data.txns.push(txn);
+    track('txn_save', { kind: txn.kind, amount: txn.amount, counted: txn.counted !== false });
 
     saveData(data);
     closeSheet();
@@ -5813,6 +5880,7 @@
 
     if (format === 'csv') {
       // 前面加 BOM，Excel 打开中文才不会乱码
+      track('export', { format: 'csv', rows: rows.length - 1 });
       downloadBlob('\uFEFF' + toCsvText(rows), 'text/csv;charset=utf-8', base + '.csv');
       return;
     }
@@ -5826,6 +5894,8 @@
     XLSX.utils.book_append_sheet(wb, ws, '流水');
 
     const out = XLSX.write(wb, { bookType: 'xlsx', type: 'array' });
+
+    track('export', { format: 'xlsx', rows: rows.length - 1 });
 
     downloadBlob(out,
       'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
@@ -6607,6 +6677,7 @@
     if (!pendingImport) return;
 
     const merged = mergeImported(loadData(), pendingImport);
+    track('import', { mode: 'merge', txns: pendingImport.txns.length });
     saveData(merged);
     pendingImport = null;
 
@@ -6618,6 +6689,7 @@
   document.getElementById('import-replace').addEventListener('click', () => {
     if (!pendingImport) return;
 
+    track('import', { mode: 'replace', txns: pendingImport.txns.length });
     saveData(keepCategoryOrder(loadData(), pendingImport));
     pendingImport = null;
 
@@ -6824,6 +6896,11 @@
       const m = location.hash.split('=')[1];
       if (m && /^\d{4}-\d{2}$/.test(m)) ledgerMonth = m;
     }
+
+    if (!localStorage.getItem('ledgerly.device')) {
+      localStorage.setItem('ledgerly.device', Math.random().toString(36).slice(2, 6));
+    }
+    track('app_open', { txns: (memoryData.txns || []).length, accounts: (memoryData.accounts || []).length });
 
     render();
   })();
