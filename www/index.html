@@ -1849,7 +1849,9 @@
     btn.className = 'record-btn';
     btn.textContent = '＋ 记一笔';
     btn.addEventListener('click', () => {
-      if (!selectedCategoryId) { alert('先在上面点一个分类，再记这一笔'); return; }
+      const root = selectedCategoryId ? rootOf(loadData(), selectedCategoryId) : null;
+      if (!root) { alert('先在上面点一个分类，再记这一笔'); return; }
+      if (root.direction === 'item') { alert('上面现在选的是「人情往来」的分类，点「🤝 人情往来」来记'); return; }
       openSheet();
     });
     return btn;
@@ -1861,7 +1863,12 @@
     btn.className = 'record-btn record-btn-alt';
     btn.textContent = '🤝 人情往来';
     btn.addEventListener('click', () => {
-      if (!selectedCategoryId) { alert('先在上面点一个分类，再记人情往来'); return; }
+      const root = selectedCategoryId ? rootOf(loadData(), selectedCategoryId) : null;
+      if (!root) { alert('先在上面点一个分类，再记人情往来'); return; }
+      if (root.direction !== 'item') {
+        alert('上面现在选的是「' + root.name + '」的分类。要记人情往来，先点上面的「人情往来」标签，再选一个分类。');
+        return;
+      }
       openFavor();
     });
     return btn;
@@ -2019,6 +2026,16 @@
   function openFavor(txn) {
     editingFavorId = txn ? txn.id : null;
     const data = loadData();
+
+    // 人情往来必须挂在「人情往来」这棵树下面；挂着支出/收入的分类就别开面板
+    const catRoot = selectedCategoryId ? rootOf(data, selectedCategoryId) : null;
+    if (!txn && (!catRoot || catRoot.direction !== 'item')) {
+      alert(catRoot
+        ? '这笔要记人情往来，但上面选的是「' + catRoot.name + '」的分类。先在人情往来里选一个分类。'
+        : '先在上面选一个「人情往来」的分类，再记人情往来。');
+      return;
+    }
+
     const all = data.accounts.filter(a => !a.archived);
     if (all.length === 0) { alert('还没有账户，先去「账户」里加一个'); return; }
 
@@ -2798,7 +2815,7 @@
     const box = rootEl || listEl;
     const data = loadData();
     const trees = data.categories
-      .filter(c => c.parentId === null && c.direction !== 'transfer' && c.direction !== 'item')
+      .filter(c => c.parentId === null && c.direction !== 'transfer')
       .sort((a, b) => a.order - b.order);
 
     if (trees.length === 0) {
@@ -2822,6 +2839,11 @@
       b.addEventListener('click', () => {
         currentTreeId = tree.id;
         expandedPath = [];
+
+        // 换了一棵树，上一个树里选中的分类就不属于这一页了，清掉
+        const sel = selectedCategoryId ? rootOf(loadData(), selectedCategoryId) : null;
+        if (!sel || sel.id !== tree.id) selectedCategoryId = null;
+
         render();
       });
       tabBar.appendChild(b);
@@ -2832,7 +2854,7 @@
 
     // 物品不是收支，给一行小字说明，免得看不懂
     if (tree.direction === 'item') {
-      box.appendChild(treeHint('别人买给你、送你的实物（冰箱、衣服）。按估值记一笔，不扣任何账户，也不算收支。'));
+      box.appendChild(treeHint('送出去或收到的钱/东西都记这里；「计入流水」关掉就只记人情、不动账户。'));
     }
 
     box.appendChild(renderLevel(data, tree.id, 0));
