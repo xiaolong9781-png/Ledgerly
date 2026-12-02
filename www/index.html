@@ -1093,7 +1093,7 @@
   const DATA_FILE = 'ledgerly-data.json'; // App 私有目录里的备份文件
 
   // 界面左下角系统菜单里显示，跟 build.gradle 里的 versionName 对齐
-  const APP_VERSION = '2.0.5';
+  const APP_VERSION = '2.1.0';
 
   // ---------- 日志 / 埋点 ----------
   // 全部记在本机，只有点「上传日志到电脑」时才发到电脑。金额记精确值。
@@ -1159,6 +1159,17 @@
       };
     }
   })();
+
+  // 首屏画完再藏启动图，避免中间白一下
+  let splashHidden = false;
+  function hideSplash() {
+    if (splashHidden) return;
+    splashHidden = true;
+    try {
+      const sp = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.SplashScreen;
+      if (sp && sp.hide) sp.hide().catch(() => {});
+    } catch (err) { /* 浏览器里没有 */ }
+  }
 
   // 电脑地址：先试记住的，再试几个常见网段（手机和电脑可能不在同一段）
   const PC_CANDIDATES = ['http://192.168.1.100:8080', 'http://192.168.1.100:8080', 'http://127.0.0.1:8080'];
@@ -1318,6 +1329,9 @@
 
     // 主存储：App 私有目录里的文件
     persistToFile(memoryData);
+
+    // 顺手存一份快照：下次启动先用它画首屏，不用等文件读完
+    try { localStorage.setItem('ledgerly.snapshot', JSON.stringify(memoryData)); } catch (err) { /* 太大就算了 */ }
 
     // 纯浏览器里没有文件插件，用 localStorage 兜底（只用于电脑上测试）
     if (!filePlugin()) {
@@ -7007,6 +7021,21 @@
     }
 
     // 依次找：开发服务器的文件 → App 私有目录的文件 → 老版本留在 localStorage 的
+    // 先用手上的快照把首屏画出来（同步、快），再去读真文件
+    let cached = null;
+    try {
+      const raw = localStorage.getItem('ledgerly.snapshot');
+      if (raw) cached = JSON.parse(raw);
+    } catch (err) { cached = null; }
+
+    if (cached && Array.isArray(cached.accounts)) {
+      memoryData = cached;
+      if (!Array.isArray(memoryData.categories)) memoryData.categories = defaultCategories();
+      if (!Array.isArray(memoryData.txns)) memoryData.txns = [];
+      render();
+      hideSplash();
+    }
+
     let loaded = await loadFromApi();
     if (!loaded) loaded = await loadFromFile();
 
@@ -7027,7 +7056,11 @@
     if (!Array.isArray(memoryData.txns)) memoryData.txns = [];
 
     // 迁移前留个字符串指纹，迁移完比一下：没变化就不必回写整本账
-    const beforeMigrate = JSON.stringify(memoryData);
+    // 已经是 v2 就跳过整套迁移（每次启动都跑一遍很浪费）
+    const needMigrate = memoryData.version !== 2;
+
+    // 迁移前留个字符串指纹，迁移完比一下：没变化就不必回写整本账
+    const beforeMigrate = needMigrate ? JSON.stringify(memoryData) : '';
 
     // v1 → v2（换成 postings）是单向的：旧版本读不了新格式。
     // 所以第一次迁移前，先把原始数据原样另存一份，万一新版有问题还能拿回来。
@@ -7035,10 +7068,12 @@
       persistToFile(memoryData, 'ledgerly-data-v1-backup.json');
     }
 
-    migrate(memoryData);
-    normalize(memoryData);  // 老形态的流水一次性搬成现在这一种
+    if (needMigrate) {
+      migrate(memoryData);
+      normalize(memoryData);  // 老形态的流水一次性搬成现在这一种
+    }
 
-    if (JSON.stringify(memoryData) !== beforeMigrate) {
+    if (needMigrate && JSON.stringify(memoryData) !== beforeMigrate) {
       if (apiMode) persistToApi(memoryData);
       else persistToFile(memoryData);
     }
@@ -7054,7 +7089,7 @@
       localStorage.setItem('ledgerly.device', Math.random().toString(36).slice(2, 6));
     }
     track('boot', { ms: Date.now() - BOOT_T0, txns: (memoryData.txns || []).length, accounts: (memoryData.accounts || []).length });
-    trackEnv();
+    setTimeout(trackEnv, 1500);   // 首屏优先，环境信息过一会儿再记
     window.__pagePrev = currentTab;
     window.__pageSince = Date.now();
 
@@ -7107,6 +7142,7 @@
     });
 
     render();
+    hideSplash();
   })();
   </script>
 </body>
