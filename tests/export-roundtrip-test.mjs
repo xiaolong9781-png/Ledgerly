@@ -42,7 +42,7 @@ window.eval('window.__data = ' + JSON.stringify(data));
 
 // ---- 完整格式（xlsx）----
 const full = window.eval('buildExportRows(window.__data, "xlsx")');
-check(full[0].length === 10, '完整格式 10 列', full[0].join('/'));
+check(full[0].length === 11, '完整格式 11 列（多一列对方账户）', full[0].join('/'));
 check(full[0][8] === '计入流水', '第 9 列是「计入流水」', full[0][8]);
 check(full.some(r => r[1] === '人情'), '人情导成「类型=人情」');
 check(!full.some(r => r[1] === '物品'), '不再有「物品」类型');

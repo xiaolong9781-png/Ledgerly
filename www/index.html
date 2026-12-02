@@ -5685,7 +5685,7 @@
   //   · 分类只有两层：类别 + 二级分类，更深的部分用 "午餐/鱼" 这种斜杠路径表示
   // 要完整还原，用「无损备份（JSON）」。
 
-  const EXPORT_HEADER_APP = ['日期', '类型', '金额', '类别', '二级分类', '账户', '转出账户', '转入账户', '计入流水', '备注'];
+  const EXPORT_HEADER_APP = ['日期', '类型', '金额', '类别', '二级分类', '账户', '转出账户', '转入账户', '计入流水', '备注', '对方账户'];
   // CSV 是给别的记账软件读的通用格式，永远保持这 9 列、只认 支出/收入/转账
   const EXPORT_HEADER_CSV = ['日期', '类型', '金额', '类别', '二级分类', '账户', '转出账户', '转入账户', '备注'];
 
@@ -5744,7 +5744,7 @@
           const fromCol = t.dir === 'out' ? otherName : '';
           const toCol = t.dir === 'out' ? '' : otherName;
           if (full) {
-            rows.push([t.date || '', '人情', money(t.amount), '', dirMark(t), '', fromCol, toCol, countedText, t.note || '']);
+            rows.push([t.date || '', '人情', money(t.amount), '', dirMark(t), '', fromCol, toCol, countedText, t.note || '', otherName]);
           } else if (t.dir === 'out') {
             rows.push([t.date || '', '支出', money(t.amount), '', '', '', '', '', [otherName ? '给 ' + otherName : '', t.note].filter(Boolean).join(' · ')]);
           } else {
@@ -5755,7 +5755,7 @@
 
         for (const p of froms) {
           rows.push(full
-            ? [t.date || '', '人情', money(p.amount), '', dirMark(t), '', accountName(p.accountId), toNames || otherName, countedText, t.note || '']
+            ? [t.date || '', '人情', money(p.amount), '', dirMark(t), '', accountName(p.accountId), toNames || otherName, countedText, t.note || '', otherName]
             : [t.date || '', '转账', money(p.amount), '', '', '', accountName(p.accountId), toNames || otherName, csvNote]);
         }
         continue;
@@ -5763,8 +5763,11 @@
       if (t.kind === 'transfer') {
         const from = outPostings(t).map(p => accountName(p.accountId)).filter(Boolean).join(' + ');
         const to = inPostings(t).map(p => accountName(p.accountId)).filter(Boolean).join(' + ');
+        const sideIds = outPostings(t).concat(inPostings(t)).map(p => p.accountId);
+        const otherSide = sideIds.map(id => data.accounts.find(a => a.id === id))
+          .filter(a => a && a.kind === 'other').map(a => a.name).join(' + ');
         rows.push(full
-          ? [t.date || '', '转账', money(t.amount), '', '', '', from, to, '是', t.note || '']
+          ? [t.date || '', '转账', money(t.amount), '', '', '', from, to, '是', t.note || '', otherSide]
           : [t.date || '', '转账', money(t.amount), '', '', '', from, to, t.note || '']);
         continue;
       }
@@ -5775,7 +5778,7 @@
         const isIn = (Number(p.delta) || 0) >= 0;
         const base = [t.date || '', isIn ? '收入' : '支出', money(Math.abs(Number(p.delta) || t.amount)),
           '校准', '', accountName(p.accountId), '', ''];
-        rows.push(base.concat(full ? ['否', t.note || ''] : [t.note || '']));
+        rows.push(base.concat(full ? ['否', t.note || '', ''] : [t.note || '']));
         continue;
       }
 
@@ -5784,7 +5787,7 @@
       const accNames = allPostings(t).map(p => accountName(p.accountId)).filter(Boolean);
       const base = [t.date || '', t.kind === 'income' ? '收入' : '支出', money(t.amount),
         c.first, c.more, accNames.join(' + '), '', ''];
-      rows.push(base.concat(full ? ['是', t.note || ''] : [t.note || '']));
+      rows.push(base.concat(full ? ['是', t.note || '', ''] : [t.note || '']));
     }
 
     return rows;
@@ -5817,17 +5820,10 @@
     const ws = XLSX.utils.aoa_to_sheet(rows);
     ws['!cols'] = [
       { wch: 12 }, { wch: 8 }, { wch: 10 }, { wch: 16 }, { wch: 20 },
-      { wch: 16 }, { wch: 12 }, { wch: 12 }, { wch: 10 }, { wch: 26 }
+      { wch: 16 }, { wch: 12 }, { wch: 12 }, { wch: 10 }, { wch: 26 }, { wch: 14 }
     ];
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, ws, '流水');
-
-    // 带上账户类型，导入时才分得清「我的账户 / 他人账户」
-    const accRows = [['名称', '类型']];
-    for (const a of data.accounts) {
-      accRows.push([a.name, a.kind === 'other' ? '他人' : '自己']);
-    }
-    XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(accRows), '账户');
 
     const out = XLSX.write(wb, { bookType: 'xlsx', type: 'array' });
 
@@ -6015,21 +6011,7 @@
         const wb = XLSX.read(new Uint8Array(e.target.result), { type: 'array' });
         const sheet = wb.Sheets[wb.SheetNames[0]];
         const rows = XLSX.utils.sheet_to_json(sheet, { header: 1, raw: false, defval: '' });
-
-        // 有「账户」页就用它判断自己/他人，没有才走启发式（CSV 没有这一页）
-        const accSheet = wb.Sheets['账户'];
-        let kinds = null;
-        if (accSheet) {
-          const accRows = XLSX.utils.sheet_to_json(accSheet, { header: 1, raw: false, defval: '' });
-          kinds = {};
-          for (let r = 1; r < accRows.length; r++) {
-            const nm = String((accRows[r] || [])[0] || '').trim();
-            const tp = String((accRows[r] || [])[1] || '').trim();
-            if (nm) kinds[nm] = tp === '他人' ? 'other' : 'self';
-          }
-        }
-
-        handleTableFile(rows, kinds);
+        handleTableFile(rows);
       } catch (err) {
         alert('读不了这个表格：' + err.message);
       }
@@ -6087,7 +6069,8 @@
     if (!rows || rows.length < 2) throw new Error('表格是空的');
 
     // 账户类型优先听「账户」页的；没有就默认自己
-    const kindOf = (name) => (kinds && kinds[String(name || '').trim()]) || 'self';
+    const kindOf = (name) => (kinds && kinds[String(name || '').trim()])
+      || (otherNames.has(String(name || '').trim()) ? 'other' : 'self');
 
     const header = rows[0].map(c => String(c || '').trim());
     const col = (name) => header.indexOf(name);
@@ -6103,6 +6086,7 @@
     const iTo = col('转入账户');
     const iNote = col('备注');
     const iCounted = col('计入流水');
+    const iOther = col('对方账户');
 
     if (iDate < 0 || iAmount < 0) throw new Error('找不到「日期」或「金额」列');
 
@@ -6191,10 +6175,14 @@
       return '';
     }
 
-    // 先扫一遍：支出/收入行里出现过的账户名 = 我的账户；只出现在转账里的当他人账户
+    // 先扫一遍：支出/收入行里出现过的账户名 = 我的账户；只出现在转账里的当他人账户。
+    // 「对方账户」这一列是明确的他人账户（Excel 自带），优先信它。
     const selfNames = new Set();
+    const otherNames = new Set();
     for (let r0 = 1; r0 < rows.length; r0++) {
       const row0 = rows[r0] || [];
+      const other0 = iOther >= 0 ? String(row0[iOther] || '').trim() : '';
+      if (other0) otherNames.add(other0);
       const k0 = iKind >= 0 ? String(row0[iKind] || '').trim() : '';
       if (k0 !== '支出' && k0 !== '收入') continue;
       const nm0 = iAccount >= 0 ? String(row0[iAccount] || '').trim() : '';
@@ -6223,8 +6211,8 @@
         const toName = iTo >= 0 ? String(row[iTo] || '').trim() : '';
         if (!fromName || !toName) continue;
 
-        const fromKind = (kinds && kinds[fromName]) || (selfNames.has(fromName) ? 'self' : (selfNames.has(toName) ? 'other' : 'self'));
-        const toKind = (kinds && kinds[toName]) || (selfNames.has(toName) ? 'self' : (selfNames.has(fromName) ? 'other' : 'self'));
+        const fromKind = (kinds && kinds[fromName]) || (otherNames.has(fromName) ? 'other' : (selfNames.has(fromName) ? 'self' : (selfNames.has(toName) ? 'other' : 'self')));
+        const toKind = (kinds && kinds[toName]) || (otherNames.has(toName) ? 'other' : (selfNames.has(toName) ? 'self' : (selfNames.has(fromName) ? 'other' : 'self')));
         const fromId = ensureAccount(fromName, fromKind);
         const toId = ensureAccount(toName, toKind);
         txns.push({
