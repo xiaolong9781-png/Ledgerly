@@ -686,11 +686,13 @@
     .fb { display: flex; flex-direction: column; gap: 10px; }
     .fb-row { display: grid; grid-template-columns: 1fr 96px 1fr; align-items: center; gap: 4px; }
     .fb-side { display: flex; align-items: center; height: 22px; min-width: 0; }
-    .fb-left { justify-content: flex-end; }
-    .fb-right { justify-content: flex-start; }
-    .fb-side i { display: block; height: 16px; border-radius: 4px; max-width: 100%; }
-    .fb-left i { background: #e0864a; }
-    .fb-right i { background: #4f9e94; }
+    
+    
+    .fb-side i { display: block; height: 16px; max-width: 100%; }
+    .fb-side i.even { background: #d1495b; }
+    .fb-side i.ex { background: #3fa15a; }
+    .fb-left { flex-direction: row-reverse; }
+    
     .fb-side b { font-size: 11px; color: var(--sub); font-weight: 500; margin: 0 5px; white-space: nowrap; }
     .fb-name { text-align: center; font-size: 12px; line-height: 1.3; }
     .fb-name span { display: block; }
@@ -699,8 +701,8 @@
     .fb-name u.minus { color: #2f8f4e; }
     .fb-legend { display: flex; align-items: center; gap: 6px; margin-top: 4px; font-size: 11px; color: var(--sub); }
     .fb-legend i { width: 12px; height: 8px; border-radius: 2px; display: inline-block; }
-    .fb-legend i.out { background: #e0864a; }
-    .fb-legend i.in { background: #4f9e94; }
+    .fb-legend i.even { background: #d1495b; }
+    .fb-legend i.ex { background: #3fa15a; }
     .fb-legend .gap { width: 10px; }
   </style>
 </head>
@@ -4099,8 +4101,7 @@
       if (!acc) continue;
 
       const rec = map.get(acc.id) || { id: acc.id, name: acc.name, out: 0, got: 0 };
-      const minePaid = t.dir === 'out';
-      if (minePaid) rec.out += t.amount;
+      if (t.dir === 'out') rec.out += t.amount;
       else rec.got += t.amount;
       map.set(acc.id, rec);
     }
@@ -4120,17 +4121,28 @@
     const wrap = document.createElement('div');
     wrap.className = 'fb';
 
+    const seg = (cls, amount) => {
+      const i = document.createElement('i');
+      i.className = cls;
+      i.style.width = (amount / max) * 100 + '%';
+      return i;
+    };
+
     for (const r of rows) {
+      const common = Math.min(r.out, r.got);          // 互相往来、对等抵消的那段
+      const outExtra = Math.max(0, r.out - r.got);    // 我比他多出来的
+      const inExtra = Math.max(0, r.got - r.out);     // 他比我多出来的
+
       const row = document.createElement('div');
       row.className = 'fb-row';
 
+      // 左边：我的所有账户给他的合计；靠中心是红色对等段，外面是绿色多出段
       const left = document.createElement('div');
       left.className = 'fb-side fb-left';
-      const lb = document.createElement('i');
-      lb.style.width = (r.out / max) * 100 + '%';
+      if (common) left.appendChild(seg('even', common));
+      if (outExtra) left.appendChild(seg('ex', outExtra));
       const lv = document.createElement('b');
       lv.textContent = r.out ? formatMoneyShort(r.out) : '';
-      left.appendChild(lb);
       left.appendChild(lv);
 
       const mid = document.createElement('div');
@@ -4144,14 +4156,14 @@
       mid.appendChild(nm);
       mid.appendChild(diff);
 
+      // 右边：他给我的合计；靠中心是红色对等段，外面是绿色多出段
       const right = document.createElement('div');
       right.className = 'fb-side fb-right';
-      const rb = document.createElement('i');
-      rb.style.width = (r.got / max) * 100 + '%';
       const rv = document.createElement('b');
       rv.textContent = r.got ? formatMoneyShort(r.got) : '';
+      if (common) right.appendChild(seg('even', common));
+      if (inExtra) right.appendChild(seg('ex', inExtra));
       right.appendChild(rv);
-      right.appendChild(rb);
 
       row.appendChild(left);
       row.appendChild(mid);
@@ -4161,11 +4173,13 @@
 
     const legend = document.createElement('div');
     legend.className = 'fb-legend';
-    legend.innerHTML = '<i class="out"></i>我花给他的<span class="gap"></span><i class="in"></i>他给我的';
+    legend.innerHTML = '<i class="even"></i>互相往来（对等抵消）'
+      + '<span class="gap"></span><i class="ex"></i>多出来的那部分';
     wrap.appendChild(legend);
 
     host.appendChild(wrap);
   }
+
 
   /** 本月分项：支出 / 收入 / 校准 / 人情往来（沿用原来的四块） */
   function renderSummary(data, month, host) {
@@ -5384,6 +5398,11 @@
    * mode = 'xlsx'（本 App 自己的完整格式，多一列「计入流水」，类型有人情/物品）
    * mode = 'csv' （通用格式，9 列，只认 支出/收入/转账，别的软件能读）
    */
+  /** 人情的方向写进「二级分类」：收 / 送，导入时靠它判断谁给谁 */
+  function dirMark(t) {
+    return t.dir === 'in' ? '收' : '送';
+  }
+
   function buildExportRows(data, mode) {
     const full = mode !== 'csv';
     const rows = [(full ? EXPORT_HEADER_APP : EXPORT_HEADER_CSV).slice()];
@@ -5416,7 +5435,7 @@
           const fromCol = t.dir === 'out' ? otherName : '';
           const toCol = t.dir === 'out' ? '' : otherName;
           if (full) {
-            rows.push([t.date || '', '人情', money(t.amount), '', '', '', fromCol, toCol, countedText, t.note || '']);
+            rows.push([t.date || '', '人情', money(t.amount), '', dirMark(t), '', fromCol, toCol, countedText, t.note || '']);
           } else if (t.dir === 'out') {
             rows.push([t.date || '', '支出', money(t.amount), '', '', '', '', '', [otherName ? '给 ' + otherName : '', t.note].filter(Boolean).join(' · ')]);
           } else {
@@ -5427,7 +5446,7 @@
 
         for (const p of froms) {
           rows.push(full
-            ? [t.date || '', '人情', money(p.amount), '', '', '', accountName(p.accountId), toNames || otherName, countedText, t.note || '']
+            ? [t.date || '', '人情', money(p.amount), '', dirMark(t), '', accountName(p.accountId), toNames || otherName, countedText, t.note || '']
             : [t.date || '', '转账', money(p.amount), '', '', '', accountName(p.accountId), toNames || otherName, csvNote]);
         }
         continue;
@@ -5884,8 +5903,9 @@
           ? false
           : !note.includes('不计入流水');
 
-        // 有转出 = 我送出去；只有转入 = 对方给我
-        const dirOut = !!fromName;
+        // 「二级分类」写了 收/送 就按它判方向；没有就按老规则（有转出 = 我送出去）
+        const dirMarkText = String(catRest || '').trim();
+        const dirOut = dirMarkText === '收' ? false : dirMarkText === '送' ? true : !!fromName;
         const otherName = dirOut ? toName : fromName;
         // 动了钱的人情必须有对方账户；没动钱的可以只有金额
         if (counted && !otherName) continue;
