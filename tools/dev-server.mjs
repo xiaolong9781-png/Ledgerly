@@ -111,7 +111,18 @@ const server = http.createServer(async (req, res) => {  const url = new URL(req.
   }
 
   // 手机把日志传上来：按设备名+日期落成文本文件
+  if (pathname === '/api/log' && req.method === 'OPTIONS') {
+    res.writeHead(204, {
+      'Access-Control-Allow-Origin': '*',
+      'Access-Control-Allow-Methods': 'POST, OPTIONS',
+      'Access-Control-Allow-Headers': 'Content-Type'
+    });
+    res.end();
+    return;
+  }
+
   if (pathname === '/api/log' && req.method === 'POST') {
+    res.setHeader('Access-Control-Allow-Origin', '*');
     try {
       const body = await readBody(req);
       const payload = JSON.parse(body.toString('utf8') || '{}');

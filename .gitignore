@@ -29,3 +29,6 @@ android/local.properties
 *.aab
 *.jks
 *.keystore
+
+# 手机上传的日志
+logs/

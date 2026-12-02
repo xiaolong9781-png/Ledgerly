@@ -1092,7 +1092,7 @@
   const DATA_FILE = 'ledgerly-data.json'; // App 私有目录里的备份文件
 
   // 界面左下角系统菜单里显示，跟 build.gradle 里的 versionName 对齐
-  const APP_VERSION = '1.9.3';
+  const APP_VERSION = '1.9.6';
 
   // ---------- 日志 / 埋点 ----------
   // 全部记在本机，只有点「上传日志到电脑」时才发到电脑。金额记精确值。
@@ -1159,17 +1159,16 @@
     }
   })();
 
-  // 电脑地址：网页版打开时自动记住；App 里用打包时写死的局域网地址
-  const PC_FALLBACK = 'http://192.168.1.100:8080';
+  // 电脑地址：先试记住的，再试几个常见网段（手机和电脑可能不在同一段）
+  const PC_CANDIDATES = ['http://192.168.1.100:8080', 'http://192.168.1.100:8080', 'http://127.0.0.1:8080'];
 
-  function pcBase() {
+  function pcCandidates() {
+    const list = [];
     const saved = localStorage.getItem('ledgerly.pc');
-    if (saved) return saved;
-    if (/^https?:$/.test(location.protocol) && location.hostname !== 'localhost') {
-      localStorage.setItem('ledgerly.pc', location.origin);
-      return location.origin;
-    }
-    return PC_FALLBACK;
+    if (saved) list.push(saved);
+    if (/^https?:$/.test(location.protocol) && location.hostname !== 'localhost') list.push(location.origin);
+    for (const c of PC_CANDIDATES) if (!list.includes(c)) list.push(c);
+    return list;
   }
 
   async function uploadLogs() {
@@ -1179,19 +1178,31 @@
     const day = new Date().toISOString().slice(0, 10);
     const device = (navigator.userAgent.match(/Android/) ? '手机' : '电脑') + '-' + (localStorage.getItem('ledgerly.device') || 'a');
 
-    try {
-      const res = await fetch(pcBase() + '/api/log', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ device: device, day: day, entries: entries })
-      });
-      const out = await res.json();
-      if (!out.ok) throw new Error(out.error || '电脑那边没写进去');
-      track('log_upload', { count: entries.length, file: out.file });
-      alert('已上传 ' + entries.length + ' 条日志\n电脑上的文件：' + out.file);
-    } catch (err) {
-      alert('上传失败：' + err.message + '\n确认手机和电脑在同一个 Wi-Fi，且电脑上的开发服务器开着。');
+    const tried = [];
+    for (const host of pcCandidates()) {
+      try {
+        const ctrl = new AbortController();
+        const timer = setTimeout(() => ctrl.abort(), 2500);
+        const res = await fetch(host + '/api/log', {
+          method: 'POST',
+          // text/plain 是「简单请求」，不会触发预检，跨源也能发
+          headers: { 'Content-Type': 'text/plain;charset=UTF-8' },
+          body: JSON.stringify({ device: device, day: day, entries: entries }),
+          signal: ctrl.signal
+        });
+        clearTimeout(timer);
+        const out = await res.json();
+        if (!out.ok) throw new Error(out.error || '电脑那边没写进去');
+        localStorage.setItem('ledgerly.pc', host);
+        track('log_upload', { count: entries.length, file: out.file, host: host });
+        alert('已上传 ' + entries.length + ' 条日志\n电脑上的文件：' + out.file);
+        return;
+      } catch (err) {
+        tried.push(host + ' (' + (err.name === 'AbortError' ? '超时' : err.message) + ')');
+      }
     }
+    track('log_upload_fail', { tried: tried });
+    alert('上传失败，试过这些地址：\n' + tried.join('\n') + '\n确认手机和电脑在同一个 Wi-Fi，且开发服务器开着。');
   }
 
   window.addEventListener('error', (ev) => {
@@ -3712,7 +3723,8 @@
     const n = cats.length;
     const maxCell = Math.max(...rows.map(r => r.value));
     const maxBar = Math.max(...cats.map(c => c[1]));
-    const dayKeys = statDayKeys();
+    // 只保留真的有支出的日期，空白天不放
+    const dayKeys = [...new Set(rows.map(r => r.key1))].sort();
     const days = dayKeys.length;
 
     // 高度也要控制在一屏内：行高按窗口高度算，行多就压扁一点
@@ -3859,9 +3871,25 @@
   }
 
   /** 每天的序列：账户模式=每个账户的余额走势；大类模式=每个大类当天的支出 */
+  /**
+   * 时间轴：只保留「真的有数据」的点。跨度超过 45 天就按月合并，避免全年图里塞一堆空月份。
+   * 返回 { rows, keys, byMonth }
+   */
   function stackSeries(data, month, mode) {
-    const dayKeys = statDayKeys();
-    const days = dayKeys.length;
+    const allDays = statDayKeys();
+    const byMonth = allDays.length > 45;
+
+    const present = new Set();
+    for (const t of data.txns) {
+      const d = String(t.date || '');
+      if (!d || !inStatRange(d)) continue;
+      present.add(byMonth ? d.slice(0, 7) : d);
+    }
+    const keys = [...present].sort();
+    const days = keys.length;
+    if (!days) return { rows: [], keys: keys, byMonth: byMonth };
+
+    const bucketOf = (d) => (byMonth ? String(d).slice(0, 7) : String(d));
 
     if (mode === 'account') {
       const accounts = myAccounts(data).filter(a => !a.archived);
@@ -3877,7 +3905,7 @@
             if (opening.has(p.accountId)) opening.set(p.accountId, opening.get(p.accountId) + p.delta);
           }
         } else if (inStatRange(date)) {
-          const idx = dayKeys.indexOf(date);
+          const idx = keys.indexOf(bucketOf(date));
           if (idx >= 0 && idx < days) {
             for (const p of effectivePostings(t)) {
               if (daily.has(p.accountId)) daily.get(p.accountId)[idx] += p.delta;
@@ -3886,16 +3914,18 @@
         }
       }
 
-      return accounts.map(a => {
+      const rows = accounts.map(a => {
         let bal = opening.get(a.id);
         return {
           key: a.id,
           label: a.name,
-          end: bal + daily.get(a.id).reduce((s, v) => s + v, 0),
+          end: bal + daily.get(a.id).reduce((sum, v) => sum + v, 0),
           series: daily.get(a.id).map(v => (bal += v))
         };
-      }).filter(s => s.end !== 0 || s.series.some(v => v !== 0))
+      }).filter(x => x.end !== 0 || x.series.some(v => v !== 0))
         .sort((a, b) => b.end - a.end);
+
+      return { rows: rows, keys: keys, byMonth: byMonth };
     }
 
     const rows = pivot({
@@ -3905,17 +3935,20 @@
 
     const byCat = new Map();
     for (const r of rows) {
-      const idx = dayKeys.indexOf(r.key1);
+      const idx = keys.indexOf(bucketOf(r.key1));
       if (idx < 0 || idx >= days) continue;
       const c = data.categories.find(x => x.id === r.key2);
       const row = byCat.get(r.key2) || { key: r.key2, label: r.key2 === 'favor' ? '人情往来' : (c ? c.name : '未分类'), total: 0, series: new Array(days).fill(0) };
-      row.series[idx] += r.value;
-      row.total += r.value;
+      if (r.value > 0) {
+        row.series[idx] += r.value;
+        row.total += r.value;
+      }
       byCat.set(r.key2, row);
     }
 
-    return [...byCat.values()].sort((a, b) => b.total - a.total);
+    return { rows: [...byCat.values()].filter(x => x.total > 0).sort((a, b) => b.total - a.total), keys: keys, byMonth: byMonth };
   }
+
 
   const STACK_COLORS = ['#4e79a7', '#f28e2b', '#e15759', '#76b7b2', '#59a14f', '#edc948', '#b07aa1', '#ff9da7', '#9c755f', '#bab0ac'];
 
@@ -3937,7 +3970,9 @@
     ctrl.appendChild(seg);
     host.appendChild(ctrl);
 
-    const series = stackSeries(data, month, cfg.mode);
+    const built = stackSeries(data, month, cfg.mode);
+    const series = built.rows;
+    const keys = built.keys;
     if (series.length === 0) {
       const empty = document.createElement('div');
       empty.className = 'empty';
@@ -4047,14 +4082,16 @@
     // 顶线不画（只在图例里给数字），避免在图里多出一条黑线干扰面积
 
     // x 轴：每隔 5 天标一个
+    const step = Math.max(1, Math.ceil(days / 6));
     for (let d = 1; d <= days; d++) {
-      if (d !== 1 && d % 5 !== 0 && d !== days) continue;
+      if (d !== 1 && d !== days && (d - 1) % step !== 0) continue;
       const t = document.createElementNS(NS, 'text');
       t.setAttribute('x', xAt(d - 1).toFixed(1));
       t.setAttribute('y', String(H - 4));
       t.setAttribute('text-anchor', d === 1 ? 'start' : d === days ? 'end' : 'middle');
       t.setAttribute('class', 'st-axis');
-      t.textContent = String(d);
+      const k = keys[d - 1] || '';
+      t.textContent = built.byMonth ? (Number(k.slice(5, 7)) + '月') : String(Number(k.slice(8, 10)));
       svg.appendChild(t);
     }
 
@@ -4146,7 +4183,7 @@
 
     const NS = 'http://www.w3.org/2000/svg';
     const W = host.clientWidth || 360;
-    const H = Math.min(300 * s, vh * 0.42);
+    // 高度按分类数量算，别让大类把其他类挤没（放不下就把小的并成「其他」）
     const nodeW = Math.min(10 * s, 18);
     const labelW = Math.min(92 * s, 150);
     const gap = 12;
@@ -4156,28 +4193,39 @@
     const leftNodes = [{ key: 'income', label: '收入', value: income, color: SANKEY_INCOME }];
     if (deficit > 0) leftNodes.push({ key: 'deficit', label: '超支', value: deficit, color: SANKEY_DEFICIT });
 
-    const rightNodes = expRows.map((r, i) => ({
+    let showRows = expRows;
+    if (showRows.length > 7) {
+      const head = showRows.slice(0, 6);
+      const tail = showRows.slice(6).reduce((sum, r) => sum + r.value, 0);
+      showRows = head.concat([{ label1: '其他', value: tail }]);
+    }
+
+    const rightNodes = showRows.map((r, i) => ({
       label: r.label1, value: r.value, color: SANKEY_CATS[i % SANKEY_CATS.length]
     }));
 
     // 左右统一一个「多少钱一个像素」，这样流量带不会一头粗一头细
+    let H = Math.min(Math.max(240, (rightNodes.length + 1) * (26 * s + 12)), vh * 0.72);
     const maxNodes = Math.max(leftNodes.length, rightNodes.length);
     const k = Math.max(0.001, (H - gap * Math.max(0, maxNodes - 1)) / scaleTotal);
 
+    // 节点太薄就给它一个最小高度，保证每个分类都看得见
     let y = 0;
     for (const n of leftNodes) {
       n.y = y;
-      n.h = n.value * k;
+      n.h = Math.max(4, n.value * k);
       y += n.h + gap;
     }
 
     y = 0;
     for (const n of rightNodes) {
       n.y = y;
-      n.h = Math.max(1.5, n.value * k);
+      n.h = Math.max(10, n.value * k);
       y += n.h + gap;
     }
 
+    // 高度不够就把画布拉高，别让标签全挤到底下
+    H = Math.max(H, y + 6);
     host.style.setProperty('--sankey-h', H.toFixed(0) + 'px');
 
     const svg = document.createElementNS(NS, 'svg');
@@ -4232,7 +4280,7 @@
 
       const t = document.createElementNS(NS, 'text');
       t.setAttribute('x', leftX - 6);
-      t.setAttribute('y', Math.min(n.y + 11, H - 4));
+      t.setAttribute('y', (n.y + Math.min(n.h / 2 + 4, 11)).toFixed(1));
       t.setAttribute('text-anchor', 'end');
       t.setAttribute('class', 'sk-label');
       t.textContent = n.label + ' ' + formatMoneyShort(n.value);
