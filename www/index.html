@@ -1092,17 +1092,19 @@
   const DATA_FILE = 'ledgerly-data.json'; // App 私有目录里的备份文件
 
   // 界面左下角系统菜单里显示，跟 build.gradle 里的 versionName 对齐
-  const APP_VERSION = '1.9.2';
+  const APP_VERSION = '1.9.3';
 
   // ---------- 日志 / 埋点 ----------
   // 全部记在本机，只有点「上传日志到电脑」时才发到电脑。金额记精确值。
   const LOG_KEY = 'ledgerly.logs';
   const LOG_MAX = 3000;
+  const SESSION_ID = Math.random().toString(36).slice(2, 8) + Date.now().toString(36).slice(-4);
+  let LOG_SEQ = 0;
 
   function track(event, props) {
     try {
       const arr = JSON.parse(localStorage.getItem(LOG_KEY) || '[]');
-      arr.push(Object.assign({ t: new Date().toISOString(), v: APP_VERSION, e: event }, props || {}));
+      arr.push(Object.assign({ t: new Date().toISOString(), v: APP_VERSION, s: SESSION_ID, n: ++LOG_SEQ, e: event }, props || {}));
       while (arr.length > LOG_MAX) arr.shift();
       localStorage.setItem(LOG_KEY, JSON.stringify(arr));
       if (window.console && console.debug) console.debug('[log]', event, props || '');
@@ -1110,6 +1112,52 @@
       /* 日志失败不能影响记账 */
     }
   }
+
+  /** 设备 / 存储 / 内存：一条就够，用来判断卡顿是不是环境问题 */
+  async function trackEnv() {
+    const info = {
+      ua: String(navigator.userAgent || '').slice(0, 140),
+      dpr: window.devicePixelRatio || 1,
+      screen: (window.screen ? screen.width + 'x' + screen.height : '')
+    };
+    try {
+      if (navigator.storage && navigator.storage.estimate) {
+        const est = await navigator.storage.estimate();
+        info.quotaMB = Math.round((est.quota || 0) / 1048576);
+        info.usageMB = Math.round((est.usage || 0) / 1048576);
+      }
+    } catch (err) { /* 有的 WebView 没有 */ }
+    if (window.performance && performance.memory) {
+      info.heapMB = Math.round(performance.memory.usedJSHeapSize / 1048576);
+    }
+    track('env', info);
+  }
+
+  /** 所有弹窗的打开/关闭统一拦（含动态创建的）：id + 停留时长 */
+  (function hookDialogs() {
+    if (!window.HTMLDialogElement) return;
+    const proto = HTMLDialogElement.prototype;
+    const opened = new WeakMap();
+
+    if (proto.showModal) {
+      const origShow = proto.showModal;
+      proto.showModal = function (...args) {
+        opened.set(this, Date.now());
+        track('dialog_open', { id: this.id || '', cls: String(this.className || '').slice(0, 30) });
+        return origShow.apply(this, args);
+      };
+    }
+
+    if (proto.close) {
+      const origClose = proto.close;
+      proto.close = function (...args) {
+        const t0 = opened.get(this);
+        track('dialog_close', { id: this.id || '', ms: t0 ? Date.now() - t0 : 0 });
+        opened.delete(this);
+        return origClose.apply(this, args);
+      };
+    }
+  })();
 
   // 电脑地址：网页版打开时自动记住；App 里用打包时写死的局域网地址
   const PC_FALLBACK = 'http://192.168.1.100:8080';
@@ -6658,6 +6706,7 @@
     t.date = document.getElementById('txn-date').value || todayStr();
     t.note = document.getElementById('txn-note').value.trim();
 
+    track('txn_edit', { kind: t.kind, amount: t.amount });
     saveData(data);
     document.getElementById('txn-edit').close();
     render();
@@ -6667,6 +6716,8 @@
     if (!confirm('删掉这笔？删了就找不回来了')) return;
 
     const data = loadData();
+    const doomed = data.txns.find(x => x.id === editingTxnId);
+    if (doomed) track('txn_delete', { kind: doomed.kind, amount: doomed.amount });
     data.txns = data.txns.filter(x => x.id !== editingTxnId);
     saveData(data);
 
@@ -6913,6 +6964,7 @@
       localStorage.setItem('ledgerly.device', Math.random().toString(36).slice(2, 6));
     }
     track('boot', { ms: Date.now() - BOOT_T0, txns: (memoryData.txns || []).length, accounts: (memoryData.accounts || []).length });
+    trackEnv();
     window.__pagePrev = currentTab;
     window.__pageSince = Date.now();
 
@@ -6930,10 +6982,37 @@
       } catch (err) { /* 忽略 */ }
     }, true);
 
+    // 长按：按住 600ms 算一次（不打断正常点击）
+    let __lpTimer = 0;
+    let __lpTarget = null;
+    document.addEventListener('pointerdown', (ev) => {
+      __lpTarget = ev.target;
+      clearTimeout(__lpTimer);
+      __lpTimer = setTimeout(() => {
+        try {
+          const el = __lpTarget && __lpTarget.closest ? (__lpTarget.closest('button,.item,.cat,.cell') || __lpTarget) : null;
+          if (el) track('longpress', { page: currentTab, tag: el.tagName || '', text: String(el.textContent || '').trim().slice(0, 20) });
+        } catch (err) { /* 忽略 */ }
+      }, 600);
+    }, true);
+    const __lpCancel = () => clearTimeout(__lpTimer);
+    document.addEventListener('pointerup', __lpCancel, true);
+    document.addEventListener('pointercancel', __lpCancel, true);
+    document.addEventListener('pointermove', (ev) => { if (ev.buttons === 0) __lpCancel(); }, true);
+
+    // 双击
+    document.addEventListener('dblclick', (ev) => {
+      try {
+        const el = ev.target.closest('button,.item,.cat,.cell') || ev.target;
+        track('dblclick', { page: currentTab, tag: el.tagName || '', text: String(el.textContent || '').trim().slice(0, 20) });
+      } catch (err) { /* 忽略 */ }
+    }, true);
+
     // 退到后台：把当前页停留时间记下来
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState !== 'hidden') return;
       if (window.__pageSince) track('page_leave', { name: window.__pagePrev, ms: Date.now() - window.__pageSince, hidden: true });
+      track('app_hide', { page: currentTab });
       window.__pageSince = 0;
     });
 
