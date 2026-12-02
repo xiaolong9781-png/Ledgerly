@@ -689,8 +689,9 @@
     
     
     .fb-side i { display: block; height: 16px; max-width: 100%; }
-    .fb-side i.even { background: #d1495b; }
-    .fb-side i.ex { background: #3fa15a; }
+    .fb-side i.even { background: #d5d5db; }
+    .fb-side i.ex.out { background: #d1495b; }
+    .fb-side i.ex.in { background: #3fa15a; }
     .fb-left { flex-direction: row-reverse; }
     
     .fb-side b { font-size: 11px; color: var(--sub); font-weight: 500; margin: 0 5px; white-space: nowrap; }
@@ -701,8 +702,9 @@
     .fb-name u.minus { color: #2f8f4e; }
     .fb-legend { display: flex; align-items: center; gap: 6px; margin-top: 4px; font-size: 11px; color: var(--sub); }
     .fb-legend i { width: 12px; height: 8px; border-radius: 2px; display: inline-block; }
-    .fb-legend i.even { background: #d1495b; }
-    .fb-legend i.ex { background: #3fa15a; }
+    .fb-legend i.even { background: #d5d5db; }
+    .fb-legend i.ex.out { background: #d1495b; }
+    .fb-legend i.ex.in { background: #3fa15a; }
     .fb-legend .gap { width: 10px; }
   </style>
 </head>
@@ -4140,7 +4142,7 @@
       const left = document.createElement('div');
       left.className = 'fb-side fb-left';
       if (common) left.appendChild(seg('even', common));
-      if (outExtra) left.appendChild(seg('ex', outExtra));
+      if (outExtra) left.appendChild(seg('ex out', outExtra));
       const lv = document.createElement('b');
       lv.textContent = r.out ? formatMoneyShort(r.out) : '';
       left.appendChild(lv);
@@ -4162,7 +4164,7 @@
       const rv = document.createElement('b');
       rv.textContent = r.got ? formatMoneyShort(r.got) : '';
       if (common) right.appendChild(seg('even', common));
-      if (inExtra) right.appendChild(seg('ex', inExtra));
+      if (inExtra) right.appendChild(seg('ex in', inExtra));
       right.appendChild(rv);
 
       row.appendChild(left);
@@ -4173,8 +4175,9 @@
 
     const legend = document.createElement('div');
     legend.className = 'fb-legend';
-    legend.innerHTML = '<i class="even"></i>互相往来（对等抵消）'
-      + '<span class="gap"></span><i class="ex"></i>多出来的那部分';
+    legend.innerHTML = '<i class="even"></i>对等抵消'
+      + '<span class="gap"></span><i class="ex out"></i>我多花的'
+      + '<span class="gap"></span><i class="ex in"></i>他多花的';
     wrap.appendChild(legend);
 
     host.appendChild(wrap);
