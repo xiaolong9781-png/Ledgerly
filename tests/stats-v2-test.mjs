@@ -55,11 +55,11 @@ await wait(200);
 // 1. 页面结构：五个图块（矩形树图 + 桑基图 + 热力/点阵 + 堆叠面积 + 本月分项）
 const blocks = [...doc.querySelectorAll('.st-block')];
 check(blocks.length === 5, '统计页有五个图块', blocks.map(b => b.dataset.block).join('/'));
-check(blocks[0].dataset.block === 'treemap', '第一个是矩形树图', blocks[0].dataset.block);
-check(blocks[1].dataset.block === 'sankey', '第二个是桑基图', blocks[1].dataset.block);
-check(blocks[2].dataset.block === 'heat', '第三个是热力/点阵', blocks[2].dataset.block);
-check(blocks[3].dataset.block === 'stacked', '第四个是堆叠面积', blocks[3].dataset.block);
-check(blocks[4].dataset.block === 'summary', '第五个是本月分项', blocks[4].dataset.block);
+check(blocks[0].dataset.block === 'summary', '第一个是本月分项', blocks[0].dataset.block);
+check(blocks[1].dataset.block === 'treemap', '第二个是矩形树图', blocks[1].dataset.block);
+check(blocks[2].dataset.block === 'sankey', '第三个是桑基图', blocks[2].dataset.block);
+check(blocks[3].dataset.block === 'heat', '第四个是热力/点阵', blocks[3].dataset.block);
+check(blocks[4].dataset.block === 'stacked', '第五个是堆叠面积', blocks[4].dataset.block);
 
 // 2.1 桑基图：左边收入/期初余额，右边大类
 const sk = doc.querySelector('.st-block[data-block="sankey"] .st-sankey');
@@ -82,17 +82,17 @@ const foodTop = tops.find(t => parseFloat(t.style.width) > 70);
 check(foodTop && Math.abs(parseFloat(foodTop.style.width) - 80) < 2, '食占宽约 80%', foodTop && foodTop.style.width);
 
 // 3. 折叠：点标题后收起，状态记在 settings.stats.collapsed
-blocks[0].querySelector('.st-head').dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+blocks[1].querySelector('.st-head').dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
 await wait(120);
 const after = [...doc.querySelectorAll('.st-block')];
-check(after[0].classList.contains('collapsed'), '点标题后收起来了');
+check(after[1].classList.contains('collapsed'), '点标题后收起来了');
 check(q('loadData().settings.stats.collapsed').includes('treemap'), '折叠状态存进了 settings.stats', JSON.stringify(q('loadData().settings.stats.collapsed')));
 check(doc.querySelectorAll('.tm-top').length === 0, '收起后不再渲染里面的方块');
 
 // 4. 再点一次展开
-after[0].querySelector('.st-head').dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+after[1].querySelector('.st-head').dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
 await wait(120);
-check(!doc.querySelector('.st-block').classList.contains('collapsed'), '再点一次展开');
+check(!doc.querySelectorAll('.st-block')[1].classList.contains('collapsed'), '再点一次展开');
 check(doc.querySelectorAll('.tm-top').length === 2, '展开后又画出来了');
 
 // 5. 本月分项里的老四块还在

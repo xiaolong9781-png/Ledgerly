@@ -1705,6 +1705,14 @@
       }
     }
 
+    // 统计页顺序迁移：本月分项挪到第一（只迁一次）
+    const st = data.settings && data.settings.stats;
+    if (st && !st.orderV2) {
+      const order = Array.isArray(st.order) ? st.order : [];
+      st.order = ['summary'].concat(order.filter(x => x !== 'summary'));
+      st.orderV2 = true;
+    }
+
     // 位置：老数据里的 placeId / recordGeo 合并成 txn.geo；地点表不再使用
     for (const t of data.txns) {
       if (!t.geo) {
@@ -2758,7 +2766,7 @@
     const locTip = document.createElement('div');
     locTip.className = 'tree-hint';
     locTip.textContent = locOn
-      ? '每笔记账会取一次位置，附近有命名过的地点就自动填上；取不到就留空，不影响记账。'
+      ? '每笔记账会取一次位置，取不到就留空，不影响记账。'
       : '关着。记账面板里那个「📍 位置」按钮仍然可以手动点一次。';
     listEl.appendChild(locTip);
 
@@ -2876,6 +2884,10 @@
       cell.addEventListener('click', () => {
         // 点一下就「选中」它，记账就记在这个分类上
         selectedCategoryId = item.id;
+        {
+          const root = rootOf(loadData(), item.id);
+          if (root) selectedByDir[root.direction] = item.id;
+        }
 
         // 有子分类的话顺便展开；再点同一个就收起
         if (expandedPath[depth] === item.id) {
@@ -3132,7 +3144,7 @@
   // ---------- 统计页：可折叠的图块 ----------
 
   // 图块 id 与默认顺序；还没做的先不显示
-  const STATS_DEFAULT_ORDER = ['treemap', 'sankey', 'heat', 'stacked', 'summary'];
+  const STATS_DEFAULT_ORDER = ['summary', 'treemap', 'sankey', 'heat', 'stacked'];
   const STATS_READY = ['treemap', 'sankey', 'heat', 'stacked', 'summary'];
 
   /** 统计页当前的等比缩放（1 = 手机 390 宽） */
@@ -4495,6 +4507,8 @@
   let editingCategoryId = null;
   let addingUnder = null;        // 新增时挂到哪个父节点
   let selectedDirection = 'out';
+  // 支出 / 收入 / 转账 / 人情 各自记住自己选中的分类，互不串台
+  const selectedByDir = { out: null, in: null, transfer: null, item: null };
 
   function updateDirButtons() {
     for (const b of document.querySelectorAll('[data-dir]')) {
@@ -4626,8 +4640,16 @@
 
   for (const btn of document.querySelectorAll('[data-dir]')) {
     btn.addEventListener('click', () => {
+      // 先把当前这页选中的分类记回去
+      if (selectedCategoryId) {
+        const cur = rootOf(loadData(), selectedCategoryId);
+        if (cur) selectedByDir[cur.direction] = selectedCategoryId;
+      }
+
       selectedDirection = btn.dataset.dir;
+      selectedCategoryId = selectedByDir[selectedDirection] || null;   // 换页就换回自己那页的选择
       updateDirButtons();
+      render();
     });
   }
 
@@ -5390,11 +5412,9 @@
       try {
         const data = JSON.parse(reader.result);
         if (!data || !Array.isArray(data.accounts)) throw new Error('不是记账备份文件');
-        if (!confirm('导入会覆盖现在所有数据，确定吗？')) return;
 
-        saveData(data);
-        alert('导入完成');
-        render();
+        askImportMode(data, 'JSON 备份：账户 ' + data.accounts.length + ' 个、分类 '
+          + (data.categories || []).length + ' 个、流水 ' + (data.txns || []).length + ' 笔');
       } catch (err) {
         alert('打不开这个文件：' + err.message);
       }
@@ -5406,6 +5426,42 @@
    * 把导入的数据合并进现有数据：同名账户/分类复用，流水追加。
    * 导入数据用的是它自己的 id，所以要建一张映射表换过来。
    */
+  /** 导入的数据按现有分类树的顺序排一遍，别让大类被打乱 */
+  function keepCategoryOrder(current, incoming) {
+    const pathOf = (list, cat) => {
+      const names = [];
+      let cur = cat;
+      let guard = 0;
+      while (cur && guard++ < 8) {
+        names.unshift(cur.name);
+        cur = cur.parentId ? list.find(c => c.id === cur.parentId) : null;
+      }
+      return names.join('|');
+    };
+
+    const rank = new Map();
+    const walk = (list, node, prefix) => {
+      const kids = list.filter(c => c.parentId === (node ? node.id : null)).sort((a, b) => a.order - b.order);
+      kids.forEach((c, i) => {
+        const key = prefix ? prefix + '|' + c.name : c.name;
+        rank.set(key, i);
+        walk(list, c, key);
+      });
+    };
+    walk(current.categories, null, '');
+
+    const out = incoming.categories.map((c, i) => ({ c: c, i: i, key: pathOf(incoming.categories, c) }));
+    out.sort((a, b) => {
+      const ra = rank.has(a.key) ? rank.get(a.key) : 999;
+      const rb = rank.has(b.key) ? rank.get(b.key) : 999;
+      if (ra !== rb) return ra - rb;
+      return a.i - b.i;
+    });
+    out.forEach((row, idx) => { row.c.order = idx; });
+
+    return incoming;
+  }
+
   function mergeImported(current, incoming) {
     const accIdMap = new Map();
     const catIdMap = new Map();
@@ -5615,8 +5671,13 @@
       const treeId = direction === 'in' ? 'tree-income'
         : (direction === 'item' ? 'tree-item' : 'tree-expense');
 
-      const names = [String(first || '').trim() || '未分类']
-        .concat(String(rest || '').split('/').map(s => s.trim()).filter(Boolean));
+      const head = String(first || '').trim();
+      const tail = String(rest || '').split('/').map(s => s.trim()).filter(Boolean);
+
+      // 没有分类就别造「未分类」，直接不挂分类
+      if (!head && tail.length === 0) return null;
+
+      const names = [head].concat(tail);
 
       let parentId = treeId;
       let key = direction + '|';
@@ -6081,7 +6142,7 @@
   document.getElementById('import-replace').addEventListener('click', () => {
     if (!pendingImport) return;
 
-    saveData(pendingImport);
+    saveData(keepCategoryOrder(loadData(), pendingImport));
     pendingImport = null;
 
     document.getElementById('import-choice').close();

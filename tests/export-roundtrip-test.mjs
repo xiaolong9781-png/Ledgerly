@@ -68,6 +68,17 @@ const backCsv = window.eval('convertBillRows(' + JSON.stringify(csv) + ')');
 check(backCsv.txns.filter(t => t.kind === 'transfer').length === 3, 'CSV 导回来：人情变转账、对方保留', backCsv.txns.filter(t => t.kind === 'transfer').length);
 check(backCsv.txns.some(t => t.kind === 'income' && String(t.note).includes('张三 送的')), 'CSV 导回来：礼物变收入、谁送的进备注');
 
+// ---- 没有分类的行不许造出「未分类」 ----
+const bare = [
+  ['日期', '类型', '金额', '类别', '二级分类', '账户', '转出账户', '转入账户', '计入流水', '备注'],
+  ['2026-11-01', '人情', '80.00', '', '', '', '', '张三', '否', '没分类的人情'],
+  ['2026-11-02', '支出', '12.00', '', '', '现金', '', '', '否', '没分类的校准']
+];
+const backBare = window.eval('convertBillRows(' + JSON.stringify(bare) + ')');
+check(!backBare.categories.some(c => c.name === '未分类'), '空分类不再产生「未分类」',
+  backBare.categories.map(c => c.name).join(','));
+check(backBare.txns.every(t => !t.categoryId), '空分类的流水 categoryId 为空', backBare.txns.length);
+
 console.log('');
 console.log(failed === 0 ? '全部通过' : failed + ' 项没过');
 process.exit(failed === 0 ? 0 : 1);
