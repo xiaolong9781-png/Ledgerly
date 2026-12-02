@@ -60,10 +60,10 @@ for r in rows:
         new, why = move(acc, "张三", "人情"), "送礼/请客→人情（张三）"
     # 4) 工资、兼职、其它收入 → 收入 / 兼职
     elif cat == "收入" and sub in ("工资", "兼职外快", "其他"):
-        new, why = [date, "收入", money, "收入", "兼职", acc, "", "", "是", note], "工资/收入→收入·兼职"
+        new, why = [date, "收入", money, "收入", "工资/兼职", acc, "", "", "是", note], "工资/收入→收入·工资/兼职"
     # 5) 生鲜食品 → 食 / 做饭
     elif sub == "生鲜食品":
-        new, why = [date, "支出", money, "食", "做饭", acc, "", "", "是", note], "生鲜→做饭"
+        new, why = [date, "支出", money, "食", "买菜", acc, "", "", "是", note], "生鲜→买菜"
     # 6) 日常家居 → 杂 / 日用百货
     elif sub == "日常家居":
         new, why = [date, "支出", money, "杂", "日用百货", acc, "", "", "是", note], "日常家居→日用百货"

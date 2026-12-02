@@ -3213,10 +3213,13 @@
   function statDayKeys() {
     const out2 = [];
     if (!statsFrom || !statsTo) return out2;
-    const d = new Date(statsFrom + 'T00:00:00');
-    const end = new Date(statsTo + 'T00:00:00');
+    const pad = (n) => String(n).padStart(2, '0');
+    const key = (x) => x.getFullYear() + '-' + pad(x.getMonth() + 1) + '-' + pad(x.getDate());
+    const parse = (s) => { const [y, m, dd] = s.split('-').map(Number); return new Date(y, m - 1, dd); };
+    const d = parse(statsFrom);
+    const end = parse(statsTo);
     while (d <= end && out2.length < 1000) {
-      out2.push(d.toISOString().slice(0, 10));
+      out2.push(key(d));
       d.setDate(d.getDate() + 1);
     }
     return out2;
@@ -3822,7 +3825,7 @@
     const W = host.clientWidth || 360;
     const vh = window.innerHeight || 800;
     const H = Math.min(200 * uiScale(), vh * 0.32);
-    const PAD = { l: 2, r: 2, t: 10 * uiScale(), b: 16 * uiScale() };
+    const PAD = { l: Math.max(34, 34 * uiScale()), r: 4, t: 10 * uiScale(), b: 16 * uiScale() };
 
     const totals = new Array(days).fill(0);
     for (const s of series) for (let i = 0; i < days; i++) totals[i] += s.series[i];
@@ -3858,17 +3861,28 @@
     svg.setAttribute('viewBox', '0 0 ' + W + ' ' + H);
     svg.setAttribute('preserveAspectRatio', 'none');
 
-    // 0 轴（有负数时才画）
-    if (minY < 0) {
-      const zero = document.createElementNS(NS, 'line');
-      zero.setAttribute('x1', String(PAD.l));
-      zero.setAttribute('x2', String(W - PAD.r));
-      zero.setAttribute('y1', yAt(0).toFixed(2));
-      zero.setAttribute('y2', yAt(0).toFixed(2));
-      zero.setAttribute('stroke', '#c7c7cc');
-      zero.setAttribute('stroke-width', '0.8');
-      svg.appendChild(zero);
-    }
+    // 0 轴（有负数时才画）＋左右刻度
+    const addTick = (v) => {
+      const t = document.createElementNS(NS, 'text');
+      t.setAttribute('x', '2');
+      t.setAttribute('y', (yAt(v) + 3).toFixed(1));
+      t.setAttribute('class', 'st-axis');
+      t.textContent = formatMoneyShort(v);
+      svg.appendChild(t);
+    };
+
+    // 0 点永远画一条基线
+    const zero = document.createElementNS(NS, 'line');
+    zero.setAttribute('x1', String(PAD.l));
+    zero.setAttribute('x2', String(W - PAD.r));
+    zero.setAttribute('y1', yAt(0).toFixed(2));
+    zero.setAttribute('y2', yAt(0).toFixed(2));
+    zero.setAttribute('stroke', '#c7c7cc');
+    zero.setAttribute('stroke-width', '0.8');
+    svg.appendChild(zero);
+
+    addTick(0);
+    addTick(maxY);
 
     const posBase = new Array(days).fill(0);
     const negBase = new Array(days).fill(0);
@@ -4247,8 +4261,10 @@
     dlg.className = 'stats-range-dialog';
     dlg.innerHTML = '<h2>统计区间</h2>';
 
-    const today = new Date(todayStr() + 'T00:00:00');
-    const iso = (d) => d.toISOString().slice(0, 10);
+    const pad2 = (n) => String(n).padStart(2, '0');
+    const [ty, tm, td] = todayStr().split('-').map(Number);
+    const today = new Date(ty, tm - 1, td);
+    const iso = (d) => d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate());
     const setRange = (from, to) => {
       dlg.remove();
       saveStatsSettings({ range: { from: from, to: to } });
