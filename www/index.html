@@ -988,7 +988,6 @@
         <button type="button" data-dir="out" class="on">支出</button>
         <button type="button" data-dir="in">收入</button>
         <button type="button" data-dir="transfer">转账</button>
-        <button type="button" data-dir="item">物品</button>
       </div>
     </div>
     <div class="actions">
@@ -1085,19 +1084,25 @@
       gift.direction = 'transfer';
     }
 
-    // 2. 「物品」树改名叫「人情往来」（里面既有收进来的东西，也有送出去/收进来的钱）
-    const itemTree = data.categories.find(c => c.parentId === null && c.direction === 'item');
-    if (itemTree && itemTree.name === '物品') itemTree.name = '人情往来';
-
-    // 2.5 没有就补一棵
-    const hasItem = data.categories.some(c => c.parentId === null && c.direction === 'item');
-    if (!hasItem) {
-      const maxOrder = data.categories
-        .filter(c => c.parentId === null)
-        .reduce((m, c) => Math.max(m, c.order || 0), 0);
-      data.categories.push({
-        id: 'tree-item', parentId: null, name: '人情往来', order: maxOrder + 1, direction: 'item'
-      });
+    // 2. 人情往来不再有分类树：它本质是转账，跟分类无关。老数据里那棵树直接删掉
+    {
+      const doomed = new Set();
+      for (const c of data.categories) {
+        if (!c.parentId && c.direction === 'item') doomed.add(c.id);
+      }
+      let grew = true;
+      while (grew) {
+        grew = false;
+        for (const c of data.categories) {
+          if (c.parentId && doomed.has(c.parentId) && !doomed.has(c.id)) { doomed.add(c.id); grew = true; }
+        }
+      }
+      if (doomed.size) {
+        data.categories = data.categories.filter(c => !doomed.has(c.id));
+        for (const t of data.txns) {
+          if (t.categoryId && doomed.has(t.categoryId)) t.categoryId = null;
+        }
+      }
     }
 
     // 3. 老数据里可能还留着「转账」那棵分类树。它现在没用了：界面不显示，
@@ -1369,7 +1374,8 @@
    */
   function txnEffect(t, mineSet) {
     if (t.counted === false) return { out: 0, in: 0 };   // 不计入流水 = 不进统计
-    if (!t.categoryId) return { out: 0, in: 0 };
+    // 人情往来没有分类（本质是转账），但计入流水时要算钱；校准仍然靠“无分类”排除
+    if (!t.categoryId && t.kind !== 'favor') return { out: 0, in: 0 };
     const delta = myDelta(t, mineSet);
     if (!delta) return { out: 0, in: 0 };
     return delta < 0 ? { out: -delta, in: 0 } : { out: 0, in: delta };
@@ -1406,6 +1412,7 @@
     if (dim === 'place') return geoLabelOf(key);
     if (dim === 'category') {
       if (key === 'none') return '未分类';
+      if (key === 'favor') return '人情往来';
       const c = data.categories.find(x => x.id === key);
       return c ? c.name : '已删除分类';
     }
@@ -1428,7 +1435,9 @@
       }
       case 'category': {
         const c = categoryAtLevel(data, t.categoryId, level);
-        return c ? c.id : 'none';
+        if (c) return c.id;
+        // 人情往来没有分类树，统计时统一算一个「人情往来」桶
+        return t.kind === 'favor' ? 'favor' : 'none';
       }
       case 'place': return geoKey(t.geo);
       case 'kind': return t.kind || 'none';
@@ -1487,8 +1496,8 @@
       }
 
       if (dim === 'account') {
-        // 按账户拆，只算「我的账户」的收支（转进转出、校准没有分类，天然不进）
-        if (!t.categoryId) continue;
+        // 按账户拆，只算「我的账户」的收支；校准没有分类、天然不进，人情照样算
+        if (!t.categoryId && t.kind !== 'favor') continue;
         for (const p of effectivePostings(t)) {
           if (!mineSet.has(p.accountId)) continue;
           let v = 0;
@@ -1851,7 +1860,6 @@
     btn.addEventListener('click', () => {
       const root = selectedCategoryId ? rootOf(loadData(), selectedCategoryId) : null;
       if (!root) { alert('先在上面点一个分类，再记这一笔'); return; }
-      if (root.direction === 'item') { alert('上面现在选的是「人情往来」的分类，点「🤝 人情往来」来记'); return; }
       openSheet();
     });
     return btn;
@@ -1863,12 +1871,6 @@
     btn.className = 'record-btn record-btn-alt';
     btn.textContent = '🤝 人情往来';
     btn.addEventListener('click', () => {
-      const root = selectedCategoryId ? rootOf(loadData(), selectedCategoryId) : null;
-      if (!root) { alert('先在上面点一个分类，再记人情往来'); return; }
-      if (root.direction !== 'item') {
-        alert('上面现在选的是「' + root.name + '」的分类。要记人情往来，先点上面的「人情往来」标签，再选一个分类。');
-        return;
-      }
       openFavor();
     });
     return btn;
@@ -2027,26 +2029,16 @@
     editingFavorId = txn ? txn.id : null;
     const data = loadData();
 
-    // 人情往来必须挂在「人情往来」这棵树下面；挂着支出/收入的分类就别开面板
-    const catRoot = selectedCategoryId ? rootOf(data, selectedCategoryId) : null;
-    if (!txn && (!catRoot || catRoot.direction !== 'item')) {
-      alert(catRoot
-        ? '这笔要记人情往来，但上面选的是「' + catRoot.name + '」的分类。先在人情往来里选一个分类。'
-        : '先在上面选一个「人情往来」的分类，再记人情往来。');
-      return;
-    }
-
     const all = data.accounts.filter(a => !a.archived);
     if (all.length === 0) { alert('还没有账户，先去「账户」里加一个'); return; }
 
     favorActive = true;
 
-    // 从哪一页进来就定方向：支出页 = 我出钱；收入页 = 别人出钱
-    const root = rootOf(data, selectedCategoryId);
-    favorSide = root && root.direction === 'in' ? 'other' : 'mine';
-    document.getElementById('favor-side').hidden = true;
+    // 方向由面板上的「从我的账户出 / 从他人账户出」决定
+    favorSide = 'mine';
+    document.getElementById('favor-side').hidden = false;   // 没有分类可依据，让用户自己选谁出钱
 
-    document.getElementById('favor-cat').textContent = categoryPath(data, selectedCategoryId);
+    document.getElementById('favor-cat').textContent = '人情往来（本质是转账，不挂分类）';
     document.getElementById('favor-delete').hidden = !txn;
     document.getElementById('favor-date').value = todayStr();
     document.getElementById('favor-note').value = '';
@@ -2272,6 +2264,7 @@
       const t = data.txns.find(x => x.id === editingFavorId);
       if (t) {
         t.counted = document.getElementById('favor-count').checked;
+        t.categoryId = null;
         t.dir = dirOut ? 'out' : 'in';
         // 不计入流水 = 不动账户，只留人情记录（B 方案）
         t.postings = t.counted ? postingsFromSplit(from, to) : [];
@@ -2296,6 +2289,7 @@
       id: uid(),
       kind: 'favor',
       counted: document.getElementById('favor-count').checked,
+      categoryId: null,
       dir: dirOut ? 'out' : 'in',
       categoryId: selectedCategoryId,
       amount: total,
@@ -2815,7 +2809,7 @@
     const box = rootEl || listEl;
     const data = loadData();
     const trees = data.categories
-      .filter(c => c.parentId === null && c.direction !== 'transfer')
+      .filter(c => c.parentId === null && c.direction !== 'transfer' && c.direction !== 'item')
       .sort((a, b) => a.order - b.order);
 
     if (trees.length === 0) {
@@ -2854,7 +2848,7 @@
 
     // 物品不是收支，给一行小字说明，免得看不懂
     if (tree.direction === 'item') {
-      box.appendChild(treeHint('送出去或收到的钱/东西都记这里；「计入流水」关掉就只记人情、不动账户。'));
+      box.appendChild(treeHint('别人买给你、送你的实物（冰箱、衣服）。按估值记一笔，不扣任何账户，也不算收支。'));
     }
 
     box.appendChild(renderLevel(data, tree.id, 0));
@@ -4083,7 +4077,7 @@
       const bucket = groups[e.in ? 'in' : 'out'];
       const second = secondLevelOf(data, t.categoryId);
       const key = second ? second.id : 'unknown';
-      const prev = bucket.get(key) || { name: second ? second.name : '未分类', amount: 0 };
+      const prev = bucket.get(key) || { name: second ? second.name : (t.kind === 'favor' ? '人情往来' : '未分类'), amount: 0 };
       prev.amount += e.in || e.out;
       bucket.set(key, prev);
     }
@@ -5809,7 +5803,7 @@
           counted: counted,
           dir: dirOut ? 'out' : 'in',
           amount: cents,
-          categoryId: ensureCategory('out', catFirst, catRest),
+          categoryId: null,
           postings: postings,
           counterpartyId: otherId,
           date: date,

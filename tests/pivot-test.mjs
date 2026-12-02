@@ -59,9 +59,9 @@ const q = (expr) => JSON.parse(window.eval(`JSON.stringify(${expr})`));
 // 1. 按分类（二级）：食 = 25 + 100 = 125；送礼 = 500
 const byCat = q(`pivot({ dim: 'category', level: 2, metric: 'out', from: '2026-11-01', to: '2026-11-30' }).rows`);
 const food = byCat.find(r => r.label1 === '食');
-const favor = byCat.find(r => r.label1 === '送礼');
+const favor = byCat.find(r => r.label1 === '人情往来');
 check(food && food.value === 12500, '按二级分类汇总：食 125 元', food && food.value);
-check(favor && favor.value === 50000, '人情往来计入「送礼」500 元', favor && favor.value);
+check(favor && favor.value === 50000, '人情往来（无分类）单独一桶 500 元', favor && favor.value);
 
 // 2. 按一级分类：食/送礼 都在支出树下 → 都归「支出」
 const byTop = q(`pivot({ dim: 'category', level: 1, metric: 'out', from: '2026-11-01', to: '2026-11-30' }).rows`);
