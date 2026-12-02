@@ -729,6 +729,7 @@
       padding: 5px 9px; font-size: 13px; cursor: pointer;
     }
     .stats-order-row button.off { color: var(--sub); }
+    .st-note { white-space: pre-line; line-height: 1.7; }
   </style>
 </head>
 
@@ -1535,6 +1536,10 @@
 
       const eff = txnEffect(t, mineSet);
       const counted = eff.out || eff.in;
+
+      // 分类维度里，没有分类的记录直接不算（人情有单独的桶）
+      if ((dim === 'category' && keyOfDim(data, dim, t, level) === 'none')
+        || (dim2 === 'category' && keyOfDim(data, dim2, t, level) === 'none')) continue;
 
       if (metric === 'count') {
         if (!counted) continue;
@@ -3390,7 +3395,7 @@
     for (const r of rows) {
       const top = categoryAtLevel(data, r.key1, 2);
       const tid = top ? top.id : 'unknown';
-      const t = tops.get(tid) || { id: tid, label: top ? top.name : '未分类', value: 0, children: new Map() };
+      const t = tops.get(tid) || { id: tid, label: top ? top.name : '人情往来', value: 0, children: new Map() };
       t.value += r.value;
       t.children.set(r.key1, { id: r.key1, label: r.label1 || '未分类', value: r.value });
       tops.set(tid, t);
@@ -3602,7 +3607,8 @@
 
     const grid = document.createElement('div');
     grid.className = 'ht-grid' + (hue === 210 ? ' ht-dot' : '');
-    grid.style.gridTemplateColumns = '16px repeat(' + n + ', 1fr)';
+    grid.style.gridTemplateColumns = '16px repeat(' + n + ', minmax(0, 92px))';
+    grid.style.justifyContent = 'center';
     grid.style.setProperty('--bar-h', barArea.toFixed(0) + 'px');
     grid.style.setProperty('--row-h', rowH.toFixed(1) + 'px');
     grid.style.setProperty('--dot', dotSize.toFixed(1) + 'px');
@@ -3637,7 +3643,7 @@
       const label = document.createElement('div');
       label.className = 'ht-cat-label';
       const c = data.categories.find(x => x.id === catKey);
-      label.textContent = c ? c.name : '未分类';
+      label.textContent = catKey === 'favor' ? '人情往来' : (c ? c.name : '未分类');
       label.title = label.textContent;
       grid.appendChild(label);
     }
@@ -3783,7 +3789,7 @@
       const idx = dayKeys.indexOf(r.key1);
       if (idx < 0 || idx >= days) continue;
       const c = data.categories.find(x => x.id === r.key2);
-      const row = byCat.get(r.key2) || { key: r.key2, label: c ? c.name : '未分类', total: 0, series: new Array(days).fill(0) };
+      const row = byCat.get(r.key2) || { key: r.key2, label: r.key2 === 'favor' ? '人情往来' : (c ? c.name : '未分类'), total: 0, series: new Array(days).fill(0) };
       row.series[idx] += r.value;
       row.total += r.value;
       byCat.set(r.key2, row);
@@ -4029,7 +4035,7 @@
     const rightX = W - labelW - 8 - nodeW;
 
     const leftNodes = [{ key: 'income', label: '收入', value: income, color: SANKEY_INCOME }];
-    if (deficit > 0) leftNodes.push({ key: 'deficit', label: '超支（用余额补）', value: deficit, color: SANKEY_DEFICIT });
+    if (deficit > 0) leftNodes.push({ key: 'deficit', label: '超支', value: deficit, color: SANKEY_DEFICIT });
 
     const rightNodes = expRows.map((r, i) => ({
       label: r.label1, value: r.value, color: SANKEY_CATS[i % SANKEY_CATS.length]
@@ -4146,13 +4152,13 @@
 
     // 一句话结论：结余还是超支
     const gapText = document.createElement('div');
-    gapText.className = 'ht-scale';
+    gapText.className = 'ht-scale st-note';
     if (deficit > 0) {
-      gapText.textContent = '收入 ' + formatMoney(income) + '，支出 ' + formatMoney(expTotal)
-        + '，超支 ' + formatMoney(deficit) + '（从余额补）';
+      gapText.textContent = '收入 ' + formatMoney(income) + ' · 支出 ' + formatMoney(expTotal)
+        + '\n超支 ' + formatMoney(deficit) + '（用余额补）';
     } else {
-      gapText.textContent = '收入 ' + formatMoney(income) + '，支出 ' + formatMoney(expTotal)
-        + '，结余 ' + formatMoney(income - expTotal);
+      gapText.textContent = '收入 ' + formatMoney(income) + ' · 支出 ' + formatMoney(expTotal)
+        + '\n结余 ' + formatMoney(income - expTotal);
     }
     host.appendChild(gapText);
   }
@@ -6142,6 +6148,16 @@
       return '';
     }
 
+    // 先扫一遍：支出/收入行里出现过的账户名 = 我的账户；只出现在转账里的当他人账户
+    const selfNames = new Set();
+    for (let r0 = 1; r0 < rows.length; r0++) {
+      const row0 = rows[r0] || [];
+      const k0 = iKind >= 0 ? String(row0[iKind] || '').trim() : '';
+      if (k0 !== '支出' && k0 !== '收入') continue;
+      const nm0 = iAccount >= 0 ? String(row0[iAccount] || '').trim() : '';
+      if (nm0) selfNames.add(nm0);
+    }
+
     for (let r = 1; r < rows.length; r++) {
       const row = rows[r] || [];
 
@@ -6164,8 +6180,10 @@
         const toName = iTo >= 0 ? String(row[iTo] || '').trim() : '';
         if (!fromName || !toName) continue;
 
-        const fromId = ensureAccount(fromName);
-        const toId = ensureAccount(toName);
+        const fromKind = selfNames.has(fromName) ? 'self' : (selfNames.has(toName) ? 'other' : 'self');
+        const toKind = selfNames.has(toName) ? 'self' : (selfNames.has(fromName) ? 'other' : 'self');
+        const fromId = ensureAccount(fromName, fromKind);
+        const toId = ensureAccount(toName, toKind);
         txns.push({
           id: 'imp-' + (txns.length + 1),
           kind: 'transfer',
