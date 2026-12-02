@@ -1093,7 +1093,7 @@
   const DATA_FILE = 'ledgerly-data.json'; // App 私有目录里的备份文件
 
   // 界面左下角系统菜单里显示，跟 build.gradle 里的 versionName 对齐
-  const APP_VERSION = '2.0.3';
+  const APP_VERSION = '2.0.4';
 
   // ---------- 日志 / 埋点 ----------
   // 全部记在本机，只有点「上传日志到电脑」时才发到电脑。金额记精确值。
@@ -1198,6 +1198,9 @@
         const out = await res.json();
         if (!out.ok) throw new Error(out.error || '电脑那边没写进去');
         localStorage.setItem('ledgerly.pc', host);
+        localStorage.setItem(LOG_KEY, '[]');   // 传完就清空，别下次重复上传
+        // 清空后再记一条上传记录，方便对账
+
         track('log_upload', { count: entries.length, file: out.file, host: host });
         alert('已上传 ' + entries.length + ' 条日志\n电脑上的文件：' + out.file);
         return;

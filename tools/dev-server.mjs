@@ -131,8 +131,18 @@ const server = http.createServer(async (req, res) => {  const url = new URL(req.
       const dir = path.join(ROOT, 'logs');
       fs.mkdirSync(dir, { recursive: true });
       const file = path.join(dir, device + '-' + day + '.log');
-      const lines = Array.isArray(payload.entries) ? payload.entries.map((x) => JSON.stringify(x)).join('\n') : String(payload.text || '');
-      fs.appendFileSync(file, lines + '\n', 'utf8');
+      // 去重：同一条（时间+会话+序号）只写一次，重复上传不会把文件撑大
+      const existing = fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '';
+      const seen = new Set();
+      for (const line of existing.split('\n')) {
+        if (!line.trim()) continue;
+        try { const o = JSON.parse(line); seen.add(o.t + '|' + o.s + '|' + o.n); } catch (e) { /* 旧行忽略 */ }
+      }
+      const fresh = (Array.isArray(payload.entries) ? payload.entries : [])
+        .filter((x) => !seen.has(x.t + '|' + x.s + '|' + x.n));
+      const lines = fresh.map((x) => JSON.stringify(x)).join('\n');
+      if (lines) fs.appendFileSync(file, lines + '\n', 'utf8');
+
       sendJson(res, 200, { ok: true, file: path.relative(ROOT, file), count: Array.isArray(payload.entries) ? payload.entries.length : 1 });
     } catch (err) {
       sendJson(res, 200, { ok: false, error: String(err.message || err) });
