@@ -104,7 +104,7 @@ check(oldBlocks.length >= 2, '分项里有支出/收入块', oldBlocks.length);
 check(doc.querySelectorAll('.st-block[data-block="heat"] .ht-ctrl').length === 1, '热力块有两个开关');
 check(doc.querySelectorAll('.st-block[data-block="heat"] .ht-grid').length === 1, '默认是类别模式（网格）');
 const heatCells = doc.querySelectorAll('.ht-grid .ht-cell').length;
-check(heatCells === 30 * 2, '类别模式：30 天 × 2 个大类 = 60 格', heatCells);
+check(heatCells === 3 * 2, '类别模式只画有数据的 3 天 × 2 个大类 = 6 格', heatCells);
 check(doc.querySelectorAll('.ht-barcell').length === 2, '顶部有 2 个柱状（每个大类一根）', doc.querySelectorAll('.ht-barcell').length);
 
 // 7. 切到日历模式

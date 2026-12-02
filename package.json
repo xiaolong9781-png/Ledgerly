@@ -5,10 +5,11 @@
   "description": "个人记账 App（自用）",
   "scripts": {
     "sync": "cap sync android",
-    "build:apk": "cap sync android && cd android && gradlew.bat assembleDebug",
+    "build:apk": "cap sync android && node tools/minify-build.mjs && cd android && gradlew.bat assembleRelease",
     "golden:make": "node tests/golden/make-dataset.mjs",
     "golden:capture": "node tests/golden/capture.mjs --data tests/golden/dataset-synthetic.json --out tests/golden/golden-synthetic.json",
-    "golden:check": "node tests/golden/check.mjs --data tests/golden/dataset-synthetic.json --golden tests/golden/golden-synthetic.json"
+    "golden:check": "node tests/golden/check.mjs --data tests/golden/dataset-synthetic.json --golden tests/golden/golden-synthetic.json",
+    "build:apk:raw": "cap sync android && cd android && gradlew.bat assembleRelease"
   },
   "devDependencies": {
     "jsdom": "^31.0.1"
@@ -18,6 +19,7 @@
     "@capacitor/cli": "^8.6.3",
     "@capacitor/core": "^8.6.3",
     "@capacitor/filesystem": "^8.1.6",
-    "@capacitor/splash-screen": "^8.0.2"
+    "@capacitor/splash-screen": "^8.0.2",
+    "html-minifier-terser": "^7.2.0"
   }
 }
