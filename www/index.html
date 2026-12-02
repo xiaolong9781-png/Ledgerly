@@ -1086,11 +1086,13 @@
   // 金额一律用"分"存整数（125000 表示 1250.00 元），避免小数误差。
   // ==========================================================================
 
+  const BOOT_T0 = Date.now();   // 启动耗时：从这里算到首屏画完
+
   const STORAGE_KEY = 'ledgerly.v1';
   const DATA_FILE = 'ledgerly-data.json'; // App 私有目录里的备份文件
 
   // 界面左下角系统菜单里显示，跟 build.gradle 里的 versionName 对齐
-  const APP_VERSION = '1.9.1';
+  const APP_VERSION = '1.9.2';
 
   // ---------- 日志 / 埋点 ----------
   // 全部记在本机，只有点「上传日志到电脑」时才发到电脑。金额记精确值。
@@ -1913,6 +1915,7 @@
   // ---------- 渲染入口 ----------
 
   function render() {
+    const __t0 = performance.now();
     // 首页把分类和流水拼在一页，重画时别把人家的滚动位置弄丢
     const keepScroll = listEl.scrollTop;
 
@@ -1937,6 +1940,9 @@
     } finally {
       renderSnapshot = null;
     }
+
+    const ms = Math.round(performance.now() - __t0);
+    if (ms >= 30) track('render_slow', { page: currentTab, ms: ms });
   }
 
   /**
@@ -5125,7 +5131,13 @@
     currentTab = tab;
     expandedPath = [];
     closeSheet();
-    track('tab', { name: tab });
+
+    if (window.__pageSince) {
+      track('page_leave', { name: window.__pagePrev, ms: Date.now() - window.__pageSince });
+    }
+    window.__pagePrev = tab;
+    window.__pageSince = Date.now();
+    track('page_enter', { name: tab });
 
     for (const b of document.querySelectorAll('.bottom-nav button')) {
       b.classList.toggle('active', b.dataset.tab === tab);
@@ -6900,7 +6912,30 @@
     if (!localStorage.getItem('ledgerly.device')) {
       localStorage.setItem('ledgerly.device', Math.random().toString(36).slice(2, 6));
     }
-    track('app_open', { txns: (memoryData.txns || []).length, accounts: (memoryData.accounts || []).length });
+    track('boot', { ms: Date.now() - BOOT_T0, txns: (memoryData.txns || []).length, accounts: (memoryData.accounts || []).length });
+    window.__pagePrev = currentTab;
+    window.__pageSince = Date.now();
+
+    // 全局点击：谁被点了、在哪一页、按钮上写的什么
+    document.addEventListener('click', (ev) => {
+      try {
+        const el = ev.target.closest('button,[data-tab],.item,.cell,.cat,.record-btn,.favor-btn') || ev.target;
+        track('click', {
+          page: currentTab,
+          tag: el.tagName || '',
+          id: el.id || '',
+          cls: String(el.className || '').slice(0, 40),
+          text: String(el.textContent || '').trim().slice(0, 30)
+        });
+      } catch (err) { /* 忽略 */ }
+    }, true);
+
+    // 退到后台：把当前页停留时间记下来
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState !== 'hidden') return;
+      if (window.__pageSince) track('page_leave', { name: window.__pagePrev, ms: Date.now() - window.__pageSince, hidden: true });
+      window.__pageSince = 0;
+    });
 
     render();
   })();
