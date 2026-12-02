@@ -539,7 +539,7 @@
       white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
       padding-bottom: 3px;
     }
-    .ht-day { font-size: 8px; color: var(--sub); line-height: 13px; text-align: right; padding-right: 2px; }
+    .ht-day { font-size: 8px; color: var(--sub); line-height: 13px; text-align: right; padding-right: 2px; } white-space: nowrap;
     .ht-cell { height: 13px; padding: 0; display: flex; align-items: center; justify-content: center; }
     .ht-cell i { display: block; width: 100%; height: 100%; border-radius: 2px; }
     .ht-dot .ht-cell i { width: 11px; height: 11px; border-radius: 50%; }
@@ -664,7 +664,7 @@
     .ht-barcell { height: var(--bar-h, calc(54px * var(--s, 1))); }
     .ht-dot .ht-bar { width: var(--dot, calc(11px * var(--s, 1))); }
     .ht-cat-label { font-size: calc(9px * var(--s, 1)); }
-    .ht-day { font-size: var(--day-fs, calc(8px * var(--s, 1))); line-height: var(--row-h, calc(13px * var(--s, 1))); }
+    .ht-day { font-size: var(--day-fs, calc(8px * var(--s, 1))); line-height: var(--row-h, calc(13px * var(--s, 1))); white-space: nowrap; }
     .ht-cell { height: var(--row-h, calc(13px * var(--s, 1))); }
     .ht-dot .ht-cell i { width: var(--dot, calc(11px * var(--s, 1))); height: var(--dot, calc(11px * var(--s, 1))); }
     .ht-cal-head { font-size: min(calc(10px * var(--s, 1)), 15px); }
@@ -3607,7 +3607,8 @@
 
     const grid = document.createElement('div');
     grid.className = 'ht-grid' + (hue === 210 ? ' ht-dot' : '');
-    grid.style.gridTemplateColumns = '16px repeat(' + n + ', minmax(0, 92px))';
+    const dayCol = statsFrom.slice(0, 7) === statsTo.slice(0, 7) ? 16 : 44;
+    grid.style.gridTemplateColumns = dayCol + 'px repeat(' + n + ', minmax(0, 92px))';
     grid.style.justifyContent = 'center';
     grid.style.setProperty('--bar-h', barArea.toFixed(0) + 'px');
     grid.style.setProperty('--row-h', rowH.toFixed(1) + 'px');
@@ -4258,6 +4259,25 @@
 
 
 
+  /** 区间模式下，左右箭头把整段区间平移（按自己的天数长度） */
+  function shiftStatsRange(dir) {
+    const data = loadData();
+    const st = statsSettings(data);
+    if (!st.range) return;
+
+    const pad = (n) => String(n).padStart(2, '0');
+    const parse = (x) => { const [y, m, d] = x.split('-').map(Number); return new Date(y, m - 1, d); };
+    const fmt = (d) => d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
+
+    const from = parse(st.range.from);
+    const to = parse(st.range.to);
+    const span = Math.round((to - from) / 864e5) + 1;
+    from.setDate(from.getDate() + dir * span);
+    to.setDate(to.getDate() + dir * span);
+
+    saveStatsSettings({ range: { from: fmt(from), to: fmt(to) } });
+  }
+
   /** 选统计区间：几个预设 + 自定义起止 */
   function openStatsRange() {
     const data = loadData();
@@ -4503,20 +4523,24 @@
     prev.type = 'button';
     prev.textContent = '‹';
     prev.addEventListener('click', () => {
+      if (customRange) { shiftStatsRange(-1); return; }
       ledgerMonth = shiftMonth(month, -1);
       render();
     });
 
     const label = document.createElement('div');
     label.className = 'month-label';
-    label.textContent = parts[0] + ' 年 ' + Number(parts[1]) + ' 月';
-    label.addEventListener('click', () => openMonthPicker());
+    label.textContent = customRange
+      ? statsFrom.slice(5) + ' ~ ' + statsTo.slice(5)
+      : parts[0] + ' 年 ' + Number(parts[1]) + ' 月';
+    label.addEventListener('click', () => { if (customRange) openStatsRange(); else openMonthPicker(); });
 
     const next = document.createElement('button');
     next.className = 'month-arrow';
     next.type = 'button';
     next.textContent = '›';
     next.addEventListener('click', () => {
+      if (customRange) { shiftStatsRange(1); return; }
       ledgerMonth = shiftMonth(month, 1);
       render();
     });
@@ -4530,12 +4554,6 @@
     const tools = document.createElement('div');
     tools.className = 'stats-tools';
 
-    if (customRange) {
-      const rt = document.createElement('div');
-      rt.className = 'stats-range';
-      rt.textContent = statsFrom + ' ~ ' + statsTo;
-      tools.appendChild(rt);
-    }
 
     const rangeBtn = document.createElement('button');
     rangeBtn.type = 'button';
@@ -5803,6 +5821,14 @@
     ];
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, ws, '流水');
+
+    // 带上账户类型，导入时才分得清「我的账户 / 他人账户」
+    const accRows = [['名称', '类型']];
+    for (const a of data.accounts) {
+      accRows.push([a.name, a.kind === 'other' ? '他人' : '自己']);
+    }
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(accRows), '账户');
+
     const out = XLSX.write(wb, { bookType: 'xlsx', type: 'array' });
 
     downloadBlob(out,
@@ -5966,8 +5992,8 @@
   }
 
   /** 表格读出来以后统一走这里：转成我们的数据，再让用户选合并还是覆盖 */
-  function handleTableFile(rows) {
-    const result = convertBillRows(rows);
+  function handleTableFile(rows, kinds) {
+    const result = convertBillRows(rows, kinds);
 
     if (result.txns.length === 0) {
       alert('这个表格里没读到流水。\n需要「日期」和「金额」两列，类型列写 支出 / 收入 / 转账 / 校准 / 物品。');
@@ -5989,7 +6015,21 @@
         const wb = XLSX.read(new Uint8Array(e.target.result), { type: 'array' });
         const sheet = wb.Sheets[wb.SheetNames[0]];
         const rows = XLSX.utils.sheet_to_json(sheet, { header: 1, raw: false, defval: '' });
-        handleTableFile(rows);
+
+        // 有「账户」页就用它判断自己/他人，没有才走启发式（CSV 没有这一页）
+        const accSheet = wb.Sheets['账户'];
+        let kinds = null;
+        if (accSheet) {
+          const accRows = XLSX.utils.sheet_to_json(accSheet, { header: 1, raw: false, defval: '' });
+          kinds = {};
+          for (let r = 1; r < accRows.length; r++) {
+            const nm = String((accRows[r] || [])[0] || '').trim();
+            const tp = String((accRows[r] || [])[1] || '').trim();
+            if (nm) kinds[nm] = tp === '他人' ? 'other' : 'self';
+          }
+        }
+
+        handleTableFile(rows, kinds);
       } catch (err) {
         alert('读不了这个表格：' + err.message);
       }
@@ -6043,8 +6083,11 @@
    *
    * 类型认这几个：支出 / 收入 / 转账 / 校准 / 物品。空着按支出算。
    */
-  function convertBillRows(rows) {
+  function convertBillRows(rows, kinds) {
     if (!rows || rows.length < 2) throw new Error('表格是空的');
+
+    // 账户类型优先听「账户」页的；没有就默认自己
+    const kindOf = (name) => (kinds && kinds[String(name || '').trim()]) || 'self';
 
     const header = rows[0].map(c => String(c || '').trim());
     const col = (name) => header.indexOf(name);
@@ -6180,8 +6223,8 @@
         const toName = iTo >= 0 ? String(row[iTo] || '').trim() : '';
         if (!fromName || !toName) continue;
 
-        const fromKind = selfNames.has(fromName) ? 'self' : (selfNames.has(toName) ? 'other' : 'self');
-        const toKind = selfNames.has(toName) ? 'self' : (selfNames.has(fromName) ? 'other' : 'self');
+        const fromKind = (kinds && kinds[fromName]) || (selfNames.has(fromName) ? 'self' : (selfNames.has(toName) ? 'other' : 'self'));
+        const toKind = (kinds && kinds[toName]) || (selfNames.has(toName) ? 'self' : (selfNames.has(fromName) ? 'other' : 'self'));
         const fromId = ensureAccount(fromName, fromKind);
         const toId = ensureAccount(toName, toKind);
         txns.push({
@@ -6263,7 +6306,8 @@
       if (kind && kind !== '支出' && kind !== '收入') continue;
 
       const isIncome = kind === '收入';
-      const accountId = ensureAccount(iAccount >= 0 ? row[iAccount] : '');
+      const accountName0 = iAccount >= 0 ? row[iAccount] : '';
+      const accountId = ensureAccount(accountName0, kindOf(accountName0));
       const categoryId = ensureCategory(isIncome ? 'in' : 'out', catFirst, catRest);
 
       txns.push({
