@@ -2034,10 +2034,11 @@
 
     favorActive = true;
 
-    // 方向由页面决定（1.9 交接文档）：支出页进来 = 我出钱；收入页进来 = 别人给我钱
+    // 方向默认按页面来（1.9 交接文档）：支出页进来 = 我出钱；收入页进来 = 别人给我钱；
+    // 但两个方向按钮要显示出来，用户想改可以自己点
     const pageTree = data.categories.find(c => c.id === currentTreeId && !c.parentId);
     favorSide = pageTree && pageTree.direction === 'in' ? 'other' : 'mine';
-    document.getElementById('favor-side').hidden = true;   // 界面上不提供方向切换
+    document.getElementById('favor-side').hidden = false;
 
     document.getElementById('favor-cat').textContent = '人情往来（本质是转账，不挂分类）';
     document.getElementById('favor-delete').hidden = !txn;
