@@ -1,6 +1,6 @@
 {
   "meta": {
-    "capturedAt": "2026-12-02T05:02:30.274Z",
+    "capturedAt": "2026-12-02T05:34:44.680Z",
     "appVersion": "1.9.1",
     "dataset": "dataset-synthetic.json",
     "txnCount": 12,
@@ -230,7 +230,7 @@
           ]
         },
         {
-          "title": "人情往来¥4,088.00",
+          "title": "人情往来¥788.00",
           "rows": [
             "送出去-¥788.00",
             "收到的+¥3,300.00"

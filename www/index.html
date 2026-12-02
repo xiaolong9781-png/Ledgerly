@@ -682,6 +682,26 @@
       #list { width: 62vw; max-width: 1180px; margin-left: auto; margin-right: auto; }
       .bottom-nav { width: 62vw; max-width: 1180px; margin-left: auto; margin-right: auto; }
     }
+    /* 人情往来 · 对等（双向柱状图） */
+    .fb { display: flex; flex-direction: column; gap: 10px; }
+    .fb-row { display: grid; grid-template-columns: 1fr 96px 1fr; align-items: center; gap: 4px; }
+    .fb-side { display: flex; align-items: center; height: 22px; min-width: 0; }
+    .fb-left { justify-content: flex-end; }
+    .fb-right { justify-content: flex-start; }
+    .fb-side i { display: block; height: 16px; border-radius: 4px; max-width: 100%; }
+    .fb-left i { background: #e0864a; }
+    .fb-right i { background: #4f9e94; }
+    .fb-side b { font-size: 11px; color: var(--sub); font-weight: 500; margin: 0 5px; white-space: nowrap; }
+    .fb-name { text-align: center; font-size: 12px; line-height: 1.3; }
+    .fb-name span { display: block; }
+    .fb-name u { display: block; text-decoration: none; font-size: 10px; color: var(--sub); }
+    .fb-name u.plus { color: #c0392b; }
+    .fb-name u.minus { color: #2f8f4e; }
+    .fb-legend { display: flex; align-items: center; gap: 6px; margin-top: 4px; font-size: 11px; color: var(--sub); }
+    .fb-legend i { width: 12px; height: 8px; border-radius: 2px; display: inline-block; }
+    .fb-legend i.out { background: #e0864a; }
+    .fb-legend i.in { background: #4f9e94; }
+    .fb-legend .gap { width: 10px; }
   </style>
 </head>
 
@@ -3162,8 +3182,8 @@
   // ---------- 统计页：可折叠的图块 ----------
 
   // 图块 id 与默认顺序；还没做的先不显示
-  const STATS_DEFAULT_ORDER = ['summary', 'treemap', 'sankey', 'heat', 'stacked'];
-  const STATS_READY = ['treemap', 'sankey', 'heat', 'stacked', 'summary'];
+  const STATS_DEFAULT_ORDER = ['summary', 'balance', 'treemap', 'sankey', 'heat', 'stacked'];
+  const STATS_READY = ['treemap', 'sankey', 'heat', 'stacked', 'summary', 'balance'];
 
   /** 统计页当前的等比缩放（1 = 手机 390 宽） */
   function uiScale() {
@@ -4066,6 +4086,87 @@
     host.appendChild(gapText);
   }
 
+  /**
+   * 人情对等：按「我给他的 − 他给我的」从大到小排，中心一条轴，
+   * 左边是我所有账户花在他身上的钱，右边是他回给我的钱。
+   */
+  function renderFavorBalance(data, month, host) {
+    const list = data.txns.filter(t => t.kind === 'favor' && (t.date || '').startsWith(month));
+
+    const map = new Map();
+    for (const t of list) {
+      const acc = data.accounts.find(a => a.id === t.counterpartyId);
+      if (!acc) continue;
+
+      const rec = map.get(acc.id) || { id: acc.id, name: acc.name, out: 0, got: 0 };
+      const minePaid = t.dir === 'out';
+      if (minePaid) rec.out += t.amount;
+      else rec.got += t.amount;
+      map.set(acc.id, rec);
+    }
+
+    const rows = [...map.values()].sort((a, b) => (b.out - b.got) - (a.out - a.got));
+
+    if (rows.length === 0) {
+      const empty = document.createElement('div');
+      empty.className = 'empty';
+      empty.textContent = '这个月还没有人情往来';
+      host.appendChild(empty);
+      return;
+    }
+
+    const max = Math.max(...rows.map(r => Math.max(r.out, r.got)), 1);
+
+    const wrap = document.createElement('div');
+    wrap.className = 'fb';
+
+    for (const r of rows) {
+      const row = document.createElement('div');
+      row.className = 'fb-row';
+
+      const left = document.createElement('div');
+      left.className = 'fb-side fb-left';
+      const lb = document.createElement('i');
+      lb.style.width = (r.out / max) * 100 + '%';
+      const lv = document.createElement('b');
+      lv.textContent = r.out ? formatMoneyShort(r.out) : '';
+      left.appendChild(lb);
+      left.appendChild(lv);
+
+      const mid = document.createElement('div');
+      mid.className = 'fb-name';
+      const nm = document.createElement('span');
+      nm.textContent = r.name;
+      const diff = document.createElement('u');
+      const d = r.out - r.got;
+      diff.textContent = d === 0 ? '两清' : (d > 0 ? '我多' : '他多') + ' ' + formatMoneyShort(Math.abs(d));
+      diff.className = d > 0 ? 'plus' : (d < 0 ? 'minus' : '');
+      mid.appendChild(nm);
+      mid.appendChild(diff);
+
+      const right = document.createElement('div');
+      right.className = 'fb-side fb-right';
+      const rb = document.createElement('i');
+      rb.style.width = (r.got / max) * 100 + '%';
+      const rv = document.createElement('b');
+      rv.textContent = r.got ? formatMoneyShort(r.got) : '';
+      right.appendChild(rv);
+      right.appendChild(rb);
+
+      row.appendChild(left);
+      row.appendChild(mid);
+      row.appendChild(right);
+      wrap.appendChild(row);
+    }
+
+    const legend = document.createElement('div');
+    legend.className = 'fb-legend';
+    legend.innerHTML = '<i class="out"></i>我花给他的<span class="gap"></span><i class="in"></i>他给我的';
+    wrap.appendChild(legend);
+
+    host.appendChild(wrap);
+  }
+
   /** 本月分项：支出 / 收入 / 校准 / 人情往来（沿用原来的四块） */
   function renderSummary(data, month, host) {
     const list = data.txns.filter(t => (t.date || '').startsWith(month));
@@ -4161,6 +4262,8 @@
         addStatsBlock('stacked', '堆叠面积', body => renderStacked(data, month, body));
       } else if (id === 'summary') {
         addStatsBlock('summary', '本月分项', body => renderSummary(data, month, body));
+      } else if (id === 'balance') {
+        addStatsBlock('balance', '人情往来 · 对等', body => renderFavorBalance(data, month, body));
       }
     }
   }
@@ -4192,7 +4295,7 @@
     const head = document.createElement('div');
     head.className = 'stat-title';
     head.innerHTML = '<span>人情往来</span><b></b>';
-    head.querySelector('b').textContent = formatMoney(out + got);
+    head.querySelector('b').textContent = formatMoney(out);
     block.appendChild(head);
 
     const rows = [
