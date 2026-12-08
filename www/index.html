@@ -1093,7 +1093,7 @@
   const DATA_FILE = 'ledgerly-data.json'; // App 私有目录里的备份文件
 
   // 界面左下角系统菜单里显示，跟 build.gradle 里的 versionName 对齐
-  const APP_VERSION = '2.1.1';
+  const APP_VERSION = '2.1.7';
 
   // ---------- 日志 / 埋点 ----------
   // 全部记在本机，只有点「上传日志到电脑」时才发到电脑。金额记精确值。
@@ -3027,6 +3027,33 @@
   }
 
   // ---------- 分类页 ----------
+
+  /** 支出下面这几个大类的顺序是固定的：衣 食 住 行 娱 医 杂 */
+  const EXPENSE_ROOT_ORDER = ['衣', '食', '住', '行', '娱', '医', '杂'];
+
+  /**
+   * 导入老数据、或者旧版本的分类顺序被冲掉时，把大类顺序纠正回来。
+   * 返回 true 表示改过，需要回写。
+   */
+  function pinExpenseRootOrder(data) {
+    const tree = data.categories.find(c => c.parentId === null && c.direction === 'out');
+    if (!tree) return false;
+
+    let changed = false;
+    const kids = data.categories.filter(c => c.parentId === tree.id);
+
+    kids.forEach(c => {
+      const i = EXPENSE_ROOT_ORDER.indexOf(c.name);
+      if (i >= 0) {
+        if (c.order !== i) { c.order = i; changed = true; }
+      } else if (c.order < 100) {
+        c.order = 100 + c.order;   // 自己加的大类排在后面，别和固定顺序撞号
+        changed = true;
+      }
+    });
+
+    return changed;
+  }
 
   /** 某个节点的直接子节点，按 order 排序 */
   function childrenOf(data, parentId) {
@@ -5370,11 +5397,19 @@
     }
   }
 
+  /** 当前正在编辑的账户金额框（记一笔里那几行）；没选中就返回 null */
+  function rowAmountTarget() {
+    return (favorTarget && favorTarget.closest && favorTarget.closest('#entry-rows')) ? favorTarget : null;
+  }
+
   /** 按数字或退格 */
   function pressKey(k) {
-    // 金额现在填在「账户 + 金额」那些行里，键盘写到当前选中的那行
-    if (favorTarget && favorTarget.closest && favorTarget.closest('#entry-rows')) {
+    // 金额填在「账户 + 金额」那些行里，键盘写到当前选中的那行；大显示跟着那行走
+    const row = rowAmountTarget();
+    if (row) {
       favorKey(k);
+      entryExpr = row.value || '0';
+      renderSheet();
       return;
     }
     if (k === 'back') {
@@ -5392,17 +5427,25 @@
 
   /** 按运算符（＋ − × ÷） */
   function pressOp(op) {
-    // 末尾已经是运算符，就把旧的换掉
-    if (/[+\-*/]$/.test(entryExpr)) entryExpr = entryExpr.slice(0, -1) + op;
-    else entryExpr += op;
+    const row = rowAmountTarget();
+    const src = row ? (row.value || '0') : entryExpr;
+    const next = /[+\-*/]$/.test(src) ? src.slice(0, -1) + op : src + op;
+
+    if (row) row.value = next;
+    entryExpr = next;
     renderSheet();
   }
 
   /** 按等号：把算式算出来 */
   function pressEq() {
-    const v = evalExpr(entryExpr);
+    const row = rowAmountTarget();
+    const src = row ? (row.value || '0') : entryExpr;
+    const v = evalExpr(src);
     if (v === null) { alert('这个算式看不懂，检查一下'); return; }
-    entryExpr = String(Number(v.toFixed(2)));
+
+    const out = String(Number(v.toFixed(2)));
+    if (row) row.value = out;
+    entryExpr = out;
     renderSheet();
   }
 
@@ -5443,12 +5486,14 @@
       giverBtn.textContent = (entryFlow === 'out' ? '送给：' : '对方：') + (g ? g.name : '未指定');
     }
 
-    // 主显示永远是算式原文，让人看得见自己敲了什么
-    calcExprEl.textContent = entryExpr || '0';
+    // 主显示永远是算式原文，让人看得见自己敲了什么；正在编辑某一行时就显示那一行的
+    const row = rowAmountTarget();
+    const shown = row ? (row.value || '0') : (entryExpr || '0');
+    calcExprEl.textContent = shown;
 
     // 算式里有运算符时，下面小字给出结果；没有就不显示
-    const v = evalExpr(entryExpr);
-    calcResultEl.textContent = (v !== null && /[+\-*/]/.test(entryExpr))
+    const v = evalExpr(shown);
+    calcResultEl.textContent = (v !== null && /[+\-*/]/.test(shown))
       ? '= ' + formatMoney(Math.round(v * 100))
       : '';
   }
@@ -5886,11 +5931,37 @@
 
   // ---------- 备份 / 导出 ----------
 
-  /** 生成一个文件并触发下载 */
-  function downloadBlob(content, type, filename) {
-    const blob = content instanceof Blob ? content : new Blob([content], { type: type });
-    const url = URL.createObjectURL(blob);
+  /** Blob 转 base64（原生分享用） */
+  function blobToBase64(blob) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => {
+        const s = String(reader.result || '');
+        resolve(s.slice(s.indexOf(',') + 1));
+      };
+      reader.onerror = () => reject(new Error('读文件失败'));
+      reader.readAsDataURL(blob);
+    });
+  }
 
+  /** 生成一个文件交给系统分享面板（保存到文件 / 发微信 / 发到电脑） */
+  async function downloadBlob(content, type, filename) {
+    const blob = content instanceof Blob ? content : new Blob([content], { type: type });
+    const mime = String(type || '').split(';')[0];
+
+    const share = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.FileShare;
+    if (share && share.share) {
+      try {
+        const data = await blobToBase64(blob);
+        await share.share({ filename: filename, data: data, mime: mime });
+      } catch (err) {
+        alert('导出失败：' + ((err && err.message) || err));
+      }
+      return;
+    }
+
+    // 纯浏览器里没有原生分享，退回普通下载
+    const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
     a.download = filename;
@@ -7074,6 +7145,12 @@
     }
 
     if (needMigrate && JSON.stringify(memoryData) !== beforeMigrate) {
+      if (apiMode) persistToApi(memoryData);
+      else persistToFile(memoryData);
+    }
+
+    // 大类顺序固定成「衣 食 住 行 娱 医 杂」，导入把顺序冲掉了就纠正回来
+    if (pinExpenseRootOrder(memoryData)) {
       if (apiMode) persistToApi(memoryData);
       else persistToFile(memoryData);
     }
