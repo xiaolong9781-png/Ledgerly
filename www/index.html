@@ -466,6 +466,9 @@
     .txn .amt.transfer { color: var(--sub); font-weight: 500; }
     /* 物品：不是钱，用紫色跟收支分开，金额前面不带正负号 */
     .txn .amt.item { color: #7d5ba6; font-weight: 500; }
+    /* 左边（分类 + 备注）可以压，金额不许换行、不许被挤小 */
+    .txn > div:first-child { min-width: 0; flex: 1 1 auto; }
+    .txn .amt { white-space: nowrap; flex: 0 0 auto; margin-left: 10px; text-align: right; }
 
     /* ============ 统计页 ============
        四块（支出 / 收入 / 校准 / 物品）都是「卡片」，靠底色区分：
@@ -539,7 +542,7 @@
       white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
       padding-bottom: 3px;
     }
-    .ht-day { font-size: 8px; color: var(--sub); line-height: 13px; text-align: right; padding-right: 2px; } white-space: nowrap;
+    .ht-day { font-size: 8px; color: var(--sub); line-height: 13px; text-align: right; padding-right: 2px;  white-space: nowrap; }
     .ht-cell { height: 13px; padding: 0; display: flex; align-items: center; justify-content: center; }
     .ht-cell i { display: block; width: 100%; height: 100%; border-radius: 2px; }
     .ht-dot .ht-cell i { width: 11px; height: 11px; border-radius: 50%; }
@@ -673,8 +676,11 @@
 
     .st-area { height: var(--area-h, calc(200px * var(--s, 1))); }
     .st-sankey { display: block; width: 100%; height: var(--sankey-h, calc(300px * var(--s, 1))); }
-    .sk-label { font-size: min(calc(10px * var(--s, 1)), 13px); fill: var(--text); }
-    .sk-small { font-size: min(calc(8.5px * var(--s, 1)), 11px); fill: var(--sub); }
+    .sk-label { font-size: min(calc(13px * var(--s, 1)), 16px); fill: var(--text); }
+    .sk-small { font-size: min(calc(11px * var(--s, 1)), 13px); fill: var(--sub); }
+    .sk-t { position: absolute; font-size: 15px; line-height: 18px; font-weight: 500; color: var(--text); white-space: nowrap; }
+    .sk-t.sm { font-size: 10px; line-height: 12px; font-weight: 400; color: var(--sub); }
+    .sk-a { position: absolute; font-size: 12px; line-height: 14px; color: var(--sub); white-space: nowrap; }
     .st-axis { font-size: var(--axis-fs, calc(9px * var(--s, 1))); }
 
     /* 宽屏：内容按手机宽度居中，两边留空 */
@@ -1093,7 +1099,7 @@
   const DATA_FILE = 'ledgerly-data.json'; // App 私有目录里的备份文件
 
   // 界面左下角系统菜单里显示，跟 build.gradle 里的 versionName 对齐
-  const APP_VERSION = '2.1.7';
+  const APP_VERSION = '2.1.8';
 
   // ---------- 日志 / 埋点 ----------
   // 全部记在本机，只有点「上传日志到电脑」时才发到电脑。金额记精确值。
@@ -3975,40 +3981,26 @@
     const bucketOf = (d) => (byMonth ? String(d).slice(0, 7) : String(d));
 
     if (mode === 'account') {
-      const accounts = myAccounts(data).filter(a => !a.archived);
-      const opening = new Map(accounts.map(a => [a.id, a.initialBalance]));
-      const daily = new Map(accounts.map(a => [a.id, new Array(days).fill(0)]));
+      // 按账户 = 收入堆叠：每个账户收了多少钱（转账不算收入，跟「收入」口径一致）
+      const rows = pivot({
+        dim: 'account', dim2: 'day', metric: 'in',
+        from: statsFrom, to: statsTo
+      }).rows;
 
-      for (const t of data.txns) {
-        const date = String(t.date || '');
-        if (!date) continue;
+      const byAcc = new Map();
+      for (const r of rows) {
+        const idx = keys.indexOf(bucketOf(r.key2));
+        if (idx < 0 || idx >= days) continue;
+        const acc = data.accounts.find(a => a.id === r.key1);
+        if (!acc || !r.value) continue;
 
-        if (date < statsFrom) {
-          for (const p of effectivePostings(t)) {
-            if (opening.has(p.accountId)) opening.set(p.accountId, opening.get(p.accountId) + p.delta);
-          }
-        } else if (inStatRange(date)) {
-          const idx = keys.indexOf(bucketOf(date));
-          if (idx >= 0 && idx < days) {
-            for (const p of effectivePostings(t)) {
-              if (daily.has(p.accountId)) daily.get(p.accountId)[idx] += p.delta;
-            }
-          }
-        }
+        const row = byAcc.get(acc.id) || { key: acc.id, label: acc.name, end: 0, series: new Array(days).fill(0) };
+        row.series[idx] += r.value;
+        row.end += r.value;
+        byAcc.set(acc.id, row);
       }
 
-      const rows = accounts.map(a => {
-        let bal = opening.get(a.id);
-        return {
-          key: a.id,
-          label: a.name,
-          end: bal + daily.get(a.id).reduce((sum, v) => sum + v, 0),
-          series: daily.get(a.id).map(v => (bal += v))
-        };
-      }).filter(x => x.end !== 0 || x.series.some(v => v !== 0))
-        .sort((a, b) => b.end - a.end);
-
-      return { rows: rows, keys: keys, byMonth: byMonth };
+      return { rows: [...byAcc.values()].filter(x => x.end > 0).sort((a, b) => b.end - a.end), keys: keys, byMonth: byMonth };
     }
 
     const rows = pivot({
@@ -4059,7 +4051,7 @@
     if (series.length === 0) {
       const empty = document.createElement('div');
       empty.className = 'empty';
-      empty.textContent = cfg.mode === 'account' ? '这个月还没有账户流水' : '这个月还没有支出';
+      empty.textContent = cfg.mode === 'account' ? '这个月还没有收入' : '这个月还没有支出';
       host.appendChild(empty);
       return;
     }
@@ -4073,23 +4065,31 @@
     const totals = new Array(days).fill(0);
     for (const s of series) for (let i = 0; i < days; i++) totals[i] += s.series[i];
 
-    // 正负分开叠：正的在 0 轴上面往上走，负的在 0 轴下面往下走
-    let maxTop = 0;
-    let minBottom = 0;
-    {
+    let maxY = 0;
+    let minY = 0;
+    if (cfg.mode === 'account') {
+      // 账户模式画的是余额本身，不能叠加（余额有正有负，叠起来没意义），只取所有线的范围
+      for (const s of series) {
+        for (const v of s.series) {
+          if (v > maxY) maxY = v;
+          if (v < minY) minY = v;
+        }
+      }
+    } else {
+      // 正负分开叠：正的在 0 轴上面往上走，负的在 0 轴下面往下走
       const p = new Array(days).fill(0);
       const n = new Array(days).fill(0);
       for (const s of series) {
         for (let i = 0; i < days; i++) {
           const v = s.series[i];
-          if (v >= 0) { p[i] += v; maxTop = Math.max(maxTop, p[i]); }
-          else { n[i] += v; minBottom = Math.min(minBottom, n[i]); }
+          if (v >= 0) { p[i] += v; maxY = Math.max(maxY, p[i]); }
+          else { n[i] += v; minY = Math.min(minY, n[i]); }
         }
       }
     }
 
-    const maxY = Math.max(maxTop, 1);
-    const minY = Math.min(minBottom, 0);
+    maxY = Math.max(maxY, 1);
+    minY = Math.min(minY, 0);
     const span = maxY - minY || 1;
 
     const xAt = (i) => PAD.l + (days <= 1 ? 0 : (i / (days - 1)) * (W - PAD.l - PAD.r));
@@ -4126,41 +4126,42 @@
 
     addTick(0);
     addTick(maxY);
+    if (minY < 0) addTick(minY);
 
-    const posBase = new Array(days).fill(0);
-    const negBase = new Array(days).fill(0);
+      const posBase = new Array(days).fill(0);
+      const negBase = new Array(days).fill(0);
 
-    series.forEach((s, idx) => {
-      const color = STACK_COLORS[idx % STACK_COLORS.length];
-      const top = new Array(days).fill(0);
-      const baseArr = new Array(days).fill(0);
+      series.forEach((s, idx) => {
+        const color = STACK_COLORS[idx % STACK_COLORS.length];
+        const top = new Array(days).fill(0);
+        const baseArr = new Array(days).fill(0);
 
-      for (let i = 0; i < days; i++) {
-        const v = s.series[i];
-        baseArr[i] = v >= 0 ? posBase[i] : negBase[i];
-        top[i] = baseArr[i] + v;
-        if (v >= 0) posBase[i] = top[i];
-        else negBase[i] = top[i];
-      }
+        for (let i = 0; i < days; i++) {
+          const v = s.series[i];
+          baseArr[i] = v >= 0 ? posBase[i] : negBase[i];
+          top[i] = baseArr[i] + v;
+          if (v >= 0) posBase[i] = top[i];
+          else negBase[i] = top[i];
+        }
 
-      let d = '';
-      for (let i = 0; i < days; i++) {
-        d += (i === 0 ? 'M' : 'L') + xAt(i).toFixed(2) + ',' + yAt(top[i]).toFixed(2) + ' ';
-      }
-      for (let i = days - 1; i >= 0; i--) {
-        d += 'L' + xAt(i).toFixed(2) + ',' + yAt(baseArr[i]).toFixed(2) + ' ';
-      }
-      d += 'Z';
+        let d = '';
+        for (let i = 0; i < days; i++) {
+          d += (i === 0 ? 'M' : 'L') + xAt(i).toFixed(2) + ',' + yAt(top[i]).toFixed(2) + ' ';
+        }
+        for (let i = days - 1; i >= 0; i--) {
+          d += 'L' + xAt(i).toFixed(2) + ',' + yAt(baseArr[i]).toFixed(2) + ' ';
+        }
+        d += 'Z';
 
-      const path = document.createElementNS(NS, 'path');
-      path.setAttribute('d', d);
-      path.setAttribute('fill', color);
-      path.setAttribute('opacity', '0.85');
-      const tip = document.createElementNS(NS, 'title');
-      tip.textContent = s.label + '：' + formatMoney(s.end != null ? s.end : s.total);
-      path.appendChild(tip);
-      svg.appendChild(path);
-    });
+        const path = document.createElementNS(NS, 'path');
+        path.setAttribute('d', d);
+        path.setAttribute('fill', color);
+        path.setAttribute('opacity', '0.85');
+        const tip = document.createElementNS(NS, 'title');
+        tip.textContent = s.label + '：' + formatMoney(s.end != null ? s.end : s.total);
+        path.appendChild(tip);
+        svg.appendChild(path);
+      });
 
     // 顶线不画（只在图例里给数字），避免在图里多出一条黑线干扰面积
 
@@ -4189,9 +4190,9 @@
     const totalDot = document.createElement('i');
     totalDot.style.background = '#3a3a3c';
     const totalName = document.createElement('span');
-    totalName.textContent = cfg.mode === 'account' ? '总资产（月末）' : '全月支出';
+    totalName.textContent = cfg.mode === 'account' ? '全月收入' : '全月支出';
     const totalVal = document.createElement('b');
-    totalVal.textContent = formatMoney(cfg.mode === 'account' ? totals[days - 1] : totals.reduce((s, v) => s + v, 0));
+    totalVal.textContent = formatMoney(totals.reduce((s, v) => s + v, 0));
     totalItem.appendChild(totalDot);
     totalItem.appendChild(totalName);
     totalItem.appendChild(totalVal);
@@ -4268,7 +4269,7 @@
     const W = host.clientWidth || 360;
     // 高度按分类数量算，别让大类把其他类挤没（放不下就把小的并成「其他」）
     const nodeW = Math.min(10 * s, 18);
-    const labelW = Math.min(92 * s, 150);
+    const labelW = Math.min(72 * s, 150);
     const gap = 12;
     const leftX = labelW + 8;
     const rightX = W - labelW - 8 - nodeW;
@@ -4288,7 +4289,7 @@
     }));
 
     // 左右统一一个「多少钱一个像素」，这样流量带不会一头粗一头细
-    let H = Math.min(Math.max(240, (rightNodes.length + 1) * (26 * s + 12)), vh * 0.72);
+    let H = Math.min(Math.max(240, (rightNodes.length + 1) * (26 * s + 12)), vh * 2);
     const maxNodes = Math.max(leftNodes.length, rightNodes.length);
     const k = Math.max(0.001, (H - gap * Math.max(0, maxNodes - 1)) / scaleTotal);
 
@@ -4307,14 +4308,16 @@
       y += n.h + gap;
     }
 
-    // 高度不够就把画布拉高，别让标签全挤到底下
+    // 布局按自然高度来（分类多就长），显示时整体等比缩放到一屏内，文字跟着一起缩
     H = Math.max(H, y + 6);
-    host.style.setProperty('--sankey-h', H.toFixed(0) + 'px');
+    const fitH = Math.min(H, Math.round(vh * 0.7));
+    host.style.setProperty('--sankey-h', fitH.toFixed(0) + 'px');
 
     const svg = document.createElementNS(NS, 'svg');
     svg.setAttribute('class', 'st-sankey');
     svg.setAttribute('viewBox', '0 0 ' + W + ' ' + H);
-    svg.setAttribute('preserveAspectRatio', 'none');
+    // 等比缩放：高度放不下时整体缩小（含文字），不变形
+    svg.setAttribute('preserveAspectRatio', 'xMidYMid meet');
 
     // 分配：先用收入，不够再从「超支」出
     let incomeLeft = income;
@@ -4360,17 +4363,9 @@
       rect.setAttribute('fill', n.color);
       rect.setAttribute('rx', 2);
       svg.appendChild(rect);
-
-      const t = document.createElementNS(NS, 'text');
-      t.setAttribute('x', leftX - 6);
-      t.setAttribute('y', (n.y + Math.min(n.h / 2 + 4, 11)).toFixed(1));
-      t.setAttribute('text-anchor', 'end');
-      t.setAttribute('class', 'sk-label');
-      t.textContent = n.label + ' ' + formatMoneyShort(n.value);
-      svg.appendChild(t);
     }
 
-    // 右侧节点 + 名字
+    // 右侧节点
     for (const n of rightNodes) {
       const rect = document.createElementNS(NS, 'rect');
       rect.setAttribute('x', rightX); rect.setAttribute('y', n.y);
@@ -4378,27 +4373,41 @@
       rect.setAttribute('fill', n.color);
       rect.setAttribute('rx', 2);
       svg.appendChild(rect);
-
-      const name = document.createElementNS(NS, 'text');
-      name.setAttribute('x', rightX + nodeW + 6);
-      name.setAttribute('y', Math.min(n.y + 10, H - 4));
-      if (n.h >= 14) {
-        name.setAttribute('class', 'sk-label');
-        name.textContent = n.label;
-        svg.appendChild(name);
-      }
-
-      if (n.h > 30) {
-        const amt = document.createElementNS(NS, 'text');
-        amt.setAttribute('x', rightX + nodeW + 6);
-        amt.setAttribute('y', Math.min(n.y + 22, H - 16));
-        amt.setAttribute('class', 'sk-small');
-        amt.textContent = formatMoneyShort(n.value);
-        svg.appendChild(amt);
-      }
     }
 
     host.appendChild(svg);
+
+    // 标签单独用 HTML 叠上去：图可以等比缩小，字保持固定大小（跟区块标题一样 15px）
+    const scale = Math.min(1, fitH / H);
+    const offX = (W - W * scale) / 2;
+
+    host.style.position = 'relative';
+    const overlay = document.createElement('div');
+    overlay.style.cssText = 'position:absolute;left:0;top:0;width:100%;height:' + fitH + 'px;pointer-events:none';
+
+    const putLabel = (text, x, y, cls, alignRight) => {
+      const d = document.createElement('div');
+      d.className = cls;
+      d.textContent = text;
+      d.style.top = Math.round(y) + 'px';
+      if (alignRight) d.style.right = Math.round(W - x) + 'px';
+      else d.style.left = Math.round(x) + 'px';
+      overlay.appendChild(d);
+    };
+
+    for (const n of leftNodes) {
+      putLabel(n.label, offX + (leftX - 6) * scale, n.y * scale, 'sk-t', true);
+    }
+
+    for (const n of rightNodes) {
+      if (n.h * scale < 6) continue;   // 薄到看不见就不写字
+      const lx = offX + (rightX + nodeW + 6) * scale;
+      const ly = n.y * scale;
+      putLabel(n.label, lx, ly, n.h >= 18 ? 'sk-t' : 'sk-t sm', false);
+      if (n.h > 64) putLabel(formatMoneyShort(n.value), lx, ly + 18, 'sk-a', false);
+    }
+
+    host.appendChild(overlay);
 
     // 一句话结论：结余还是超支
     const gapText = document.createElement('div');
