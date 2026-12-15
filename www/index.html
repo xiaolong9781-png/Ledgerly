@@ -1099,7 +1099,7 @@
   const DATA_FILE = 'ledgerly-data.json'; // App 私有目录里的备份文件
 
   // 界面左下角系统菜单里显示，跟 build.gradle 里的 versionName 对齐
-  const APP_VERSION = '2.1.9';
+  const APP_VERSION = '2.2.0';
 
   // ---------- 日志 / 埋点 ----------
   // 全部记在本机，只有点「上传日志到电脑」时才发到电脑。金额记精确值。
@@ -1527,6 +1527,19 @@
   function isItemAccount(data, accountId) {
     const a = (data.accounts || []).find(x => x.id === accountId);
     return !!a && a.name === '物品';
+  }
+
+  /** 人情往来的「对方」：优先 counterpartyId，没有就从分录里找那个他人账户 */
+  function counterpartyOf(data, t) {
+    if (!t || t.kind !== 'favor') return null;
+    if (t.counterpartyId) {
+      const a = data.accounts.find(x => x.id === t.counterpartyId);
+      if (a && a.kind === 'other') return a.id;
+    }
+    const other = (t.postings || [])
+      .map(p => data.accounts.find(x => x.id === p.accountId))
+      .find(a => a && a.kind === 'other');
+    return other ? other.id : (t.counterpartyId || null);
   }
 
   /**
@@ -2769,7 +2782,7 @@
           amt.textContent = formatMoney(t.amount);
         } else if (isGift(t)) {
           // 没动钱的人情（老的「收到东西」）：只有金额，不碰任何账户
-          const giver = data.accounts.find(a => a.id === t.counterpartyId);
+          const giver = data.accounts.find(a => a.id === counterpartyOf(data, t));
           const giverName = giver ? giver.name : '';
 
           cat.textContent = categoryPath(data, t.categoryId);
@@ -4449,7 +4462,7 @@
 
     const map = new Map();
     for (const t of list) {
-      const acc = data.accounts.find(a => a.id === t.counterpartyId);
+      const acc = data.accounts.find(a => a.id === counterpartyOf(data, t));
       if (!acc) continue;
 
       const rec = map.get(acc.id) || { id: acc.id, name: acc.name, out: 0, got: 0 };
@@ -5643,6 +5656,7 @@
         createdAt: Date.now()
       };
       attachGeo(txn);
+      if (!txn.counterpartyId) txn.counterpartyId = counterpartyOf(data, txn);
       data.txns.push(txn);
       track('txn_save', { kind: txn.kind, amount: txn.amount, counted: txn.counted !== false });
 
@@ -6061,7 +6075,7 @@
     for (let t of sorted) {
 
       if (t.kind === 'favor') {
-        const other = data.accounts.find(a => a.id === t.counterpartyId);
+        const other = data.accounts.find(a => a.id === counterpartyOf(data, t));
         const otherName = other ? other.name : '';
         const countedText = t.counted === false ? '否' : '是';
         const csvNote = [t.note, t.counted === false ? '不计入流水' : ''].filter(Boolean).join(' · ');
@@ -7178,6 +7192,18 @@
 
     // 大类顺序固定成「衣 食 住 行 娱 医 杂」，导入把顺序冲掉了就纠正回来
     if (pinExpenseRootOrder(memoryData)) {
+      if (apiMode) persistToApi(memoryData);
+      else persistToFile(memoryData);
+    }
+
+    // 老的人情记录没存「对方」，从分录里找回来，否则对等统计会漏
+    let fixedCounterparty = false;
+    for (const t of memoryData.txns || []) {
+      if (t.kind !== 'favor') continue;
+      const cid = counterpartyOf(memoryData, t);
+      if (cid && cid !== t.counterpartyId) { t.counterpartyId = cid; fixedCounterparty = true; }
+    }
+    if (fixedCounterparty) {
       if (apiMode) persistToApi(memoryData);
       else persistToFile(memoryData);
     }
