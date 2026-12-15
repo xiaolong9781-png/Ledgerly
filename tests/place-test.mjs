@@ -20,7 +20,7 @@ const dataset = {
 const dom = new JSDOM(html, {
   runScripts: 'dangerously', url: 'http://localhost/',
   beforeParse(window) {
-    window.localStorage.setItem('ledgerly.v1', JSON.stringify(dataset));
+    window.localStorage.setItem('ledgerly.snapshot', JSON.stringify(dataset));
     window.alert = () => {};
     window.confirm = () => true;
     Object.defineProperty(window.navigator, 'geolocation', {

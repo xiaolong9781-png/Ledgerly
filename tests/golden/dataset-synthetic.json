@@ -1,6 +1,5 @@
 {
-  "version": 1,
-  "seededExpense": true,
+  "version": 2,
   "accounts": [
     {
       "id": "a-wx",
@@ -107,37 +106,17 @@
       "name": "红包",
       "parentId": "t-in",
       "order": 0
-    },
-    {
-      "id": "t-favor",
-      "name": "人情往来",
-      "parentId": null,
-      "order": 0,
-      "direction": "item"
-    },
-    {
-      "id": "c-favor-out",
-      "name": "送礼",
-      "parentId": "t-favor",
-      "order": 0
-    },
-    {
-      "id": "c-favor-in",
-      "name": "收礼",
-      "parentId": "t-favor",
-      "order": 0
     }
   ],
   "txns": [
     {
       "id": "n1",
-      "type": "normal",
+      "kind": "expense",
       "amount": 2500,
-      "direction": "out",
-      "payments": [
+      "postings": [
         {
           "accountId": "a-wx",
-          "amount": 2500
+          "delta": -2500
         }
       ],
       "categoryId": "c-food-1",
@@ -147,17 +126,16 @@
     },
     {
       "id": "n2",
-      "type": "normal",
+      "kind": "expense",
       "amount": 14000,
-      "direction": "out",
-      "payments": [
+      "postings": [
         {
           "accountId": "a-wx",
-          "amount": 10000
+          "delta": -10000
         },
         {
           "accountId": "a-cash",
-          "amount": 4000
+          "delta": -4000
         }
       ],
       "categoryId": "c-food-2",
@@ -167,13 +145,12 @@
     },
     {
       "id": "n3",
-      "type": "normal",
+      "kind": "income",
       "amount": 800000,
-      "direction": "in",
-      "payments": [
+      "postings": [
         {
           "accountId": "a-bank",
-          "amount": 800000
+          "delta": 800000
         }
       ],
       "categoryId": "c-salary",
@@ -183,40 +160,53 @@
     },
     {
       "id": "tr1",
-      "type": "transfer",
+      "kind": "transfer",
       "amount": 50000,
-      "accountId": "a-wx",
-      "toAccountId": "a-bank",
+      "postings": [
+        {
+          "accountId": "a-wx",
+          "delta": -50000
+        },
+        {
+          "accountId": "a-bank",
+          "delta": 50000
+        }
+      ],
       "date": "2026-11-06",
       "note": "还信用卡",
       "createdAt": 4
     },
     {
       "id": "ad1",
-      "type": "adjust",
-      "amount": -3000,
-      "accountId": "a-cash",
+      "kind": "expense",
+      "counted": false,
+      "amount": 3000,
+      "categoryId": null,
+      "postings": [
+        {
+          "accountId": "a-cash",
+          "delta": -3000
+        }
+      ],
       "date": "2026-11-07",
       "note": "盘账",
       "createdAt": 5
     },
     {
       "id": "f1",
-      "type": "favor",
+      "kind": "favor",
       "dir": "out",
       "counted": true,
       "amount": 50000,
-      "categoryId": "c-favor-out",
-      "fromList": [
+      "counterpartyId": "a-mom",
+      "postings": [
         {
           "accountId": "a-wx",
-          "amount": 50000
-        }
-      ],
-      "toList": [
+          "delta": -50000
+        },
         {
           "accountId": "a-mom",
-          "amount": 50000
+          "delta": 50000
         }
       ],
       "date": "2026-11-08",
@@ -225,44 +215,31 @@
     },
     {
       "id": "f2",
-      "type": "favor",
+      "kind": "favor",
       "dir": "out",
       "counted": false,
       "amount": 20000,
-      "categoryId": "c-favor-out",
-      "fromList": [
-        {
-          "accountId": "a-cash",
-          "amount": 20000
-        }
-      ],
-      "toList": [
-        {
-          "accountId": "a-zhang",
-          "amount": 20000
-        }
-      ],
+      "counterpartyId": "a-zhang",
+      "postings": [],
       "date": "2026-11-09",
       "note": "送二手手机",
       "createdAt": 7
     },
     {
       "id": "f3",
-      "type": "favor",
+      "kind": "favor",
       "dir": "in",
       "counted": true,
       "amount": 30000,
-      "categoryId": "c-favor-in",
-      "fromList": [
+      "counterpartyId": "a-mom",
+      "postings": [
         {
           "accountId": "a-mom",
-          "amount": 30000
-        }
-      ],
-      "toList": [
+          "delta": -30000
+        },
         {
           "accountId": "a-wx",
-          "amount": 30000
+          "delta": 30000
         }
       ],
       "date": "2026-11-10",
@@ -271,39 +248,35 @@
     },
     {
       "id": "f4",
-      "type": "favor",
-      "dir": "gift",
+      "kind": "favor",
+      "dir": "in",
       "counted": false,
       "amount": 300000,
-      "categoryId": "c-favor-in",
-      "otherId": "a-mom",
-      "fromList": [],
-      "toList": [],
+      "counterpartyId": "a-mom",
+      "postings": [],
       "date": "2026-11-11",
       "note": "冰箱",
       "createdAt": 9
     },
     {
       "id": "f5",
-      "type": "favor",
+      "kind": "favor",
       "dir": "out",
       "counted": true,
       "amount": 8800,
-      "categoryId": "c-favor-out",
-      "fromList": [
+      "counterpartyId": "a-zhang",
+      "postings": [
         {
           "accountId": "a-wx",
-          "amount": 5000
+          "delta": -5000
         },
         {
           "accountId": "a-cash",
-          "amount": 3800
-        }
-      ],
-      "toList": [
+          "delta": -3800
+        },
         {
           "accountId": "a-zhang",
-          "amount": 8800
+          "delta": 8800
         }
       ],
       "date": "2026-11-12",
@@ -312,13 +285,12 @@
     },
     {
       "id": "n4",
-      "type": "normal",
+      "kind": "expense",
       "amount": 6600,
-      "direction": "out",
-      "payments": [
+      "postings": [
         {
           "accountId": "a-cash",
-          "amount": 6600
+          "delta": -6600
         }
       ],
       "categoryId": "c-cloth",
@@ -328,13 +300,12 @@
     },
     {
       "id": "n5",
-      "type": "normal",
+      "kind": "expense",
       "amount": 120000,
-      "direction": "out",
-      "payments": [
+      "postings": [
         {
           "accountId": "a-bank",
-          "amount": 120000
+          "delta": -120000
         }
       ],
       "categoryId": "c-home",

@@ -28,8 +28,8 @@ const dataset = {
     { id: 't1', kind: 'expense', amount: 2500, categoryId: 'c-food-1', geo: { lat: 30.1, lng: 120.1, acc: 10 }, postings: [{ accountId: 'a-wx', delta: -2500 }], date: '2026-11-02', createdAt: 1 },
     { id: 't2', kind: 'expense', amount: 10000, categoryId: 'c-food-2', geo: { lat: 30.2, lng: 120.2, acc: 10 }, postings: [{ accountId: 'a-cash', delta: -10000 }], date: '2026-11-03', createdAt: 2 },
     { id: 't3', kind: 'income', amount: 800000, categoryId: 'c-salary', postings: [{ accountId: 'a-wx', delta: 800000 }], date: '2026-11-05', createdAt: 3 },
-    { id: 't4', kind: 'favor', counted: true, amount: 50000, categoryId: 'c-favor', geo: { lat: 30.1, lng: 120.1, acc: 10 }, counterpartyId: 'a-mom', postings: [{ accountId: 'a-wx', delta: -50000 }, { accountId: 'a-mom', delta: 50000 }], date: '2026-11-06', createdAt: 4 },
-    { id: 't5', kind: 'gift', amount: 300000, categoryId: 'c-favor', geo: { lat: 30.2, lng: 120.2, acc: 10 }, counterpartyId: 'a-mom', postings: [], date: '2026-11-07', createdAt: 5 },
+    { id: 't4', kind: 'favor', counted: true, amount: 50000, categoryId: null, geo: { lat: 30.1, lng: 120.1, acc: 10 }, counterpartyId: 'a-mom', postings: [{ accountId: 'a-wx', delta: -50000 }, { accountId: 'a-mom', delta: 50000 }], date: '2026-11-06', createdAt: 4 },
+    { id: 't5', kind: 'favor', dir: 'in', counted: false, amount: 300000, categoryId: null, geo: { lat: 30.2, lng: 120.2, acc: 10 }, counterpartyId: 'a-mom', postings: [], date: '2026-11-07', createdAt: 5 },
     { id: 't6', kind: 'transfer', amount: 20000, postings: [{ accountId: 'a-wx', delta: -20000 }, { accountId: 'a-cash', delta: 20000 }], date: '2026-11-08', createdAt: 6 },
     { id: 't7', kind: 'expense', amount: 99900, categoryId: 'c-food', geo: { lat: 30.1, lng: 120.1, acc: 10 }, postings: [{ accountId: 'a-wx', delta: -99900 }], date: '2026-10-09', createdAt: 7 }
   ]
@@ -38,7 +38,7 @@ const dataset = {
 const dom = new JSDOM(html, {
   runScripts: 'dangerously', url: 'http://localhost/',
   beforeParse(window) {
-    window.localStorage.setItem('ledgerly.v1', JSON.stringify(dataset));
+    window.localStorage.setItem('ledgerly.snapshot', JSON.stringify(dataset));
     window.alert = () => {};
     window.confirm = () => true;
   }

@@ -1095,7 +1095,6 @@
 
   const BOOT_T0 = Date.now();   // 启动耗时：从这里算到首屏画完
 
-  const STORAGE_KEY = 'ledgerly.v1';
   const DATA_FILE = 'ledgerly-data.json'; // App 私有目录里的备份文件
 
   // 界面左下角系统菜单里显示，跟 build.gradle 里的 versionName 对齐
@@ -1266,65 +1265,7 @@
     return JSON.parse(JSON.stringify(memoryData));
   }
 
-  /**
-   * 老数据升级。每次打开都跑，但必须幂等（跑多次结果一样）。
-   */
-  function migrate(data) {
-    // 1. 老版本叫「赠与」，改名为「转账」，方向改成 transfer
-    const gift = data.categories.find(c => c.parentId === null && c.name === '赠与');
-    if (gift) {
-      gift.name = '转账';
-      gift.direction = 'transfer';
-    }
-
-    // 2. 人情往来不再有分类树：它本质是转账，跟分类无关。老数据里那棵树直接删掉
-    {
-      const doomed = new Set();
-      for (const c of data.categories) {
-        if (!c.parentId && c.direction === 'item') doomed.add(c.id);
-      }
-      let grew = true;
-      while (grew) {
-        grew = false;
-        for (const c of data.categories) {
-          if (c.parentId && doomed.has(c.parentId) && !doomed.has(c.id)) { doomed.add(c.id); grew = true; }
-        }
-      }
-      if (doomed.size) {
-        data.categories = data.categories.filter(c => !doomed.has(c.id));
-        for (const t of data.txns) {
-          if (t.categoryId && doomed.has(t.categoryId)) t.categoryId = null;
-        }
-      }
-    }
-
-    // 3. 老数据里可能还留着「转账」那棵分类树。它现在没用了：界面不显示，
-    //    也没有代码依赖它（转账是 type='transfer' 的流水，跟分类无关）。
-    //    没有子分类就顺手删掉，别让文件里一直躺着一条死数据。
-    for (const tree of data.categories.filter(c => c.parentId === null && c.direction === 'transfer')) {
-      const hasChildren = data.categories.some(c => c.parentId === tree.id);
-      if (hasChildren) continue;
-      data.categories = data.categories.filter(c => c.id !== tree.id);
-    }
-
-    // 4. 支出树第一次遇到且没有子分类时，补上预置的七个大类
-    //    seededExpense 标记保证「用户删光了也不会又被补回来」
-    const expenseTree = data.categories.find(c => c.parentId === null && c.direction === 'out');
-    if (expenseTree && !data.seededExpense) {
-      const hasChildren = data.categories.some(c => c.parentId === expenseTree.id);
-      if (!hasChildren) {
-        ['衣', '食', '住', '行', '娱', '医', '杂'].forEach((name, i) => {
-          data.categories.push({
-            id: uid(), parentId: expenseTree.id, name: name, order: i
-          });
-        });
-      }
-      data.seededExpense = true;
-    }
-  }
-
   function saveData(data) {
-    normalize(data);  // 顺手把老形态搬成新形态，保证存下来的永远是同一种
     memoryData = JSON.parse(JSON.stringify(data));
 
     // 网页 + 开发服务器：直接写电脑上的文件
@@ -1339,14 +1280,6 @@
     // 顺手存一份快照：下次启动先用它画首屏，不用等文件读完
     try { localStorage.setItem('ledgerly.snapshot', JSON.stringify(memoryData)); } catch (err) { /* 太大就算了 */ }
 
-    // 纯浏览器里没有文件插件，用 localStorage 兜底（只用于电脑上测试）
-    if (!filePlugin()) {
-      try {
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(memoryData));
-      } catch (err) {
-        console.error('写入浏览器存储失败', err);
-      }
-    }
   }
 
   /** Capacitor 的文件系统插件；在纯浏览器里没有这个对象 */
@@ -1804,156 +1737,6 @@
     for (const p of payers || []) if (p.amount > 0) list.push({ accountId: p.accountId, delta: -p.amount });
     for (const p of receivers || []) if (p.amount > 0) list.push({ accountId: p.accountId, delta: +p.amount });
     return list;
-  }
-
-  /**
-   * 把老数据搬成现在唯一的一种形态，跑多少次结果都一样（幂等）。
-   *
-   * 现在一笔账只有一种写法：
-   *   { id, kind, amount, categoryId?, postings[], counted?, counterpartyId?, date, note }
-   *
-   * **kind 只决定显示什么标签，不参与任何计算**；算钱只读 postings。
-   *   expense 支出 / income 收入 / transfer 转账 / adjust 校准
-   *   favor 人情往来（钱） / gift 收到东西（只有估值）
-   *
-   * 老形态有两种，这里都搬掉：
-   *   1. 1.6~1.8 的 type='item'（flow = out / in / item）
-   *   2. 1.9 早期的 type='transfer' + favor:true（fromList / toList）
-   */
-  function normalize(data) {
-    if (!Array.isArray(data.txns)) return data;
-    const mineSet = myIds(data);
-
-    for (const t of data.txns) {
-      if (!t || typeof t !== 'object') continue;
-
-      // 老的「校准」并进普通收支：不挂分类、开关关掉
-      if (t.kind === 'adjust') {
-        t.kind = (Number(t.amount) || 0) >= 0 ? 'income' : 'expense';
-        t.counted = false;
-        t.categoryId = null;
-        if (!Array.isArray(t.postings)) t.postings = [];
-      }
-
-
-      if (Array.isArray(t.postings) && t.kind) continue;   // 已经是新形态
-
-      const amount = Number(t.amount) || 0;
-
-      if (t.type === 'normal') {
-        const sign = t.direction === 'in' ? 1 : -1;
-        t.kind = sign > 0 ? 'income' : 'expense';
-        t.postings = (t.payments || []).map(p => ({ accountId: p.accountId, delta: sign * p.amount }));
-        delete t.type; delete t.direction; delete t.payments;
-        continue;
-      }
-
-      // 老的「校准」：单账户、不进统计 → 普通收支 + 开关关
-      if (t.type === 'adjust') {
-        const delta = Number(t.amount) || 0;
-        t.kind = delta >= 0 ? 'income' : 'expense';
-        t.counted = false;
-        t.amount = Math.abs(delta);
-        t.postings = [{ accountId: t.accountId, delta: delta }];
-        delete t.type; delete t.accountId; delete t.beforeBalance;
-        continue;
-      }
-
-      if (t.type === 'favor') {
-        const fromList = Array.isArray(t.fromList) ? t.fromList : [];
-        const toList = Array.isArray(t.toList) ? t.toList : [];
-        const paidByMe = fromList.some(p => mineSet.has(p.accountId));
-        const oldDir = t.dir;
-
-        t.kind = 'favor';
-        t.dir = oldDir === 'out' ? 'out' : 'in';
-        t.counted = oldDir === 'gift' ? false : t.counted !== false;
-        t.postings = t.counted ? postingsFromSplit(fromList, toList) : [];
-        t.counterpartyId = t.otherId
-          || (paidByMe ? (toList[0] || {}).accountId : (fromList[0] || {}).accountId)
-          || null;
-        delete t.type; delete t.favor;
-        delete t.fromList; delete t.toList; delete t.otherId;
-        continue;
-      }
-
-      if (t.type === 'transfer' && (t.favor || t.fromList || t.toList)) {
-        const fromList = Array.isArray(t.fromList) ? t.fromList : [];
-        const toList = Array.isArray(t.toList) ? t.toList : [];
-        const paidByMe = fromList.some(p => mineSet.has(p.accountId));
-
-        t.kind = 'favor';
-        t.counted = t.counted !== false;
-        t.postings = postingsFromSplit(fromList, toList);
-        t.counterpartyId = t.otherId
-          || (paidByMe ? (toList[0] || {}).accountId : (fromList[0] || {}).accountId)
-          || null;
-        delete t.type; delete t.favor; delete t.fromList; delete t.toList; delete t.otherId;
-        continue;
-      }
-
-      if (t.type === 'transfer') {
-        t.kind = 'transfer';
-        t.postings = [
-          { accountId: t.accountId, delta: -amount },
-          { accountId: t.toAccountId, delta: amount }
-        ];
-        delete t.type; delete t.accountId; delete t.toAccountId;
-        continue;
-      }
-
-      if (t.type === 'adjust') {
-        t.kind = 'adjust';
-        t.postings = [{ accountId: t.accountId, delta: amount }];
-        delete t.type; delete t.accountId;
-        continue;
-      }
-
-      if (t.type === 'item') {
-        const mine = t.accountId ? [{ accountId: t.accountId, amount: amount }] : [];
-        const other = t.otherId ? [{ accountId: t.otherId, amount: amount }] : [];
-
-        if (t.flow === 'out') {
-          t.kind = 'favor';
-          t.counted = true;
-          t.postings = postingsFromSplit(mine, other);
-        } else if (t.flow === 'in') {
-          t.kind = 'favor';
-          t.counted = true;
-          t.postings = postingsFromSplit(other, mine);
-        } else {
-          t.kind = 'favor';
-          t.dir = 'in';
-          t.counted = false;
-          t.postings = [];
-        }
-        t.counterpartyId = t.otherId || null;
-        delete t.type; delete t.flow; delete t.accountId; delete t.otherId; delete t.giver;
-        continue;
-      }
-    }
-
-    // 位置：老数据里的 placeId / recordGeo 合并成 txn.geo；地点表不再使用
-    for (const t of data.txns) {
-      if (!t.geo) {
-        if (t.recordGeo && typeof t.recordGeo.lat === 'number') {
-          t.geo = { lat: t.recordGeo.lat, lng: t.recordGeo.lng, acc: t.recordGeo.acc || 0 };
-        } else if (t.placeId && Array.isArray(data.places)) {
-          const p = data.places.find(x => x.id === t.placeId);
-          if (p && typeof p.lat === 'number') t.geo = { lat: p.lat, lng: p.lng, acc: p.acc || 0 };
-        }
-      }
-      delete t.placeId;
-      delete t.recordGeo;
-    }
-    delete data.places;
-
-    // 设置：老账本里没有这个字段，补上默认值
-    if (!data.settings || typeof data.settings !== 'object') data.settings = {};
-    if (data.settings.location !== 'auto') data.settings.location = 'off';
-
-    data.version = 2;
-    return data;
   }
 
   // ---------- 位置（只记当下，不让人选） ----------
@@ -7008,7 +6791,6 @@
     if (!confirm('真的清空？这一步不能撤销。要留底稿就先「导出备份」。')) return;
 
     // 老版本可能还留着浏览器存储里的旧数据，一起抹掉，免得下次启动又被读回来
-    try { localStorage.removeItem(STORAGE_KEY); } catch (err) {}
 
     saveData(emptyData());
 
@@ -7119,7 +6901,6 @@
 
     // 地址带 #reset 打开：清空重来，不读旧数据
     if (wantReset) {
-      try { localStorage.removeItem(STORAGE_KEY); } catch (err) {}
 
       const fsOld = filePlugin();
       if (fsOld) {
@@ -7151,59 +6932,15 @@
     let loaded = await loadFromApi();
     if (!loaded) loaded = await loadFromFile();
 
-    if (!loaded) {
-      let legacy = null;
-      try {
-        const raw = localStorage.getItem(STORAGE_KEY);
-        if (raw) legacy = JSON.parse(raw);
-      } catch (err) {
-        legacy = null;
-      }
-      loaded = (legacy && Array.isArray(legacy.accounts)) ? legacy : emptyData();
-    }
+    if (!loaded) loaded = (cached && Array.isArray(cached.accounts)) ? cached : emptyData();
 
     memoryData = loaded;
 
     if (!Array.isArray(memoryData.categories)) memoryData.categories = defaultCategories();
     if (!Array.isArray(memoryData.txns)) memoryData.txns = [];
 
-    // 迁移前留个字符串指纹，迁移完比一下：没变化就不必回写整本账
-    // 已经是 v2 就跳过整套迁移（每次启动都跑一遍很浪费）
-    const needMigrate = memoryData.version !== 2;
-
-    // 迁移前留个字符串指纹，迁移完比一下：没变化就不必回写整本账
-    const beforeMigrate = needMigrate ? JSON.stringify(memoryData) : '';
-
-    // v1 → v2（换成 postings）是单向的：旧版本读不了新格式。
-    // 所以第一次迁移前，先把原始数据原样另存一份，万一新版有问题还能拿回来。
-    if (memoryData.version !== 2 && Array.isArray(memoryData.txns) && memoryData.txns.length > 0) {
-      persistToFile(memoryData, 'ledgerly-data-v1-backup.json');
-    }
-
-    if (needMigrate) {
-      migrate(memoryData);
-      normalize(memoryData);  // 老形态的流水一次性搬成现在这一种
-    }
-
-    if (needMigrate && JSON.stringify(memoryData) !== beforeMigrate) {
-      if (apiMode) persistToApi(memoryData);
-      else persistToFile(memoryData);
-    }
-
     // 大类顺序固定成「衣 食 住 行 娱 医 杂」，导入把顺序冲掉了就纠正回来
     if (pinExpenseRootOrder(memoryData)) {
-      if (apiMode) persistToApi(memoryData);
-      else persistToFile(memoryData);
-    }
-
-    // 老的人情记录没存「对方」，从分录里找回来，否则对等统计会漏
-    let fixedCounterparty = false;
-    for (const t of memoryData.txns || []) {
-      if (t.kind !== 'favor') continue;
-      const cid = counterpartyOf(memoryData, t);
-      if (cid && cid !== t.counterpartyId) { t.counterpartyId = cid; fixedCounterparty = true; }
-    }
-    if (fixedCounterparty) {
       if (apiMode) persistToApi(memoryData);
       else persistToFile(memoryData);
     }

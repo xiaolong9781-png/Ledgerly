@@ -1,11 +1,11 @@
 {
   "meta": {
-    "capturedAt": "2026-12-02T11:14:12.065Z",
-    "appVersion": "1.9.3",
+    "capturedAt": "2026-12-15T12:48:54.529Z",
+    "appVersion": "2.2.0",
     "dataset": "dataset-synthetic.json",
     "txnCount": 12,
     "accountCount": 6,
-    "categoryCount": 12
+    "categoryCount": 9
   },
   "accounts": [
     {
