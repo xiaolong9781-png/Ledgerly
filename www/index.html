@@ -1099,7 +1099,7 @@
   const DATA_FILE = 'ledgerly-data.json'; // App 私有目录里的备份文件
 
   // 界面左下角系统菜单里显示，跟 build.gradle 里的 versionName 对齐
-  const APP_VERSION = '2.1.8';
+  const APP_VERSION = '2.1.9';
 
   // ---------- 日志 / 埋点 ----------
   // 全部记在本机，只有点「上传日志到电脑」时才发到电脑。金额记精确值。
@@ -1521,6 +1521,12 @@
   /** 没动钱的人情（只有金额，没有分录）：老数据里的「收到东西」就归到这里 */
   function isGift(t) {
     return !!t && t.kind === 'favor' && !(t.postings || []).length;
+  }
+
+  /** 「物品」账户：东西进这里只算人情往来，不进流水，金额可以先填 0 */
+  function isItemAccount(data, accountId) {
+    const a = (data.accounts || []).find(x => x.id === accountId);
+    return !!a && a.name === '物品';
   }
 
   /**
@@ -2318,8 +2324,8 @@
       const mineAcc = data.accounts.filter(a => a.kind !== 'other' && !a.archived);
       const otherAcc = data.accounts.filter(a => a.kind === 'other' && !a.archived);
 
-      const fromRows = outPostings(txn);
-      const toRows = inPostings(txn);
+      const fromRows = Array.isArray(txn.favorFrom) ? txn.favorFrom : outPostings(txn);
+      const toRows = Array.isArray(txn.favorTo) ? txn.favorTo : inPostings(txn);
 
       document.getElementById('favor-from-title').textContent = '从';
       document.getElementById('favor-to-title').textContent = '到';
@@ -2450,13 +2456,17 @@
       return acc;
     }, []);
 
+    // 只要一边用到「物品」账户，就按「收到东西」算：金额可以为 0，不进流水
+    const itemFavor = [...document.querySelectorAll('#favor-from-list .favor-amount, #favor-to-list .favor-amount')]
+      .some(inp => isItemAccount(data, inp.dataset.accountId));
+
     const read = (boxId) => merge([...document.querySelectorAll('#' + boxId + ' .favor-amount')]
       .map(inp => {
         const v = evalExpr(inp.value.trim() || '0');
         const amount = v === null ? toCents(inp.value) : Math.round(v * 100);
         return { accountId: inp.dataset.accountId, amount: amount };
       })
-      .filter(p => p.amount > 0));
+      .filter(p => itemFavor || p.amount > 0));
 
     const from = read('favor-from-list');
     const to = read('favor-to-list');
@@ -2472,7 +2482,9 @@
     if (editingFavorId) {
       const t = data.txns.find(x => x.id === editingFavorId);
       if (t) {
-        t.counted = document.getElementById('favor-count').checked;
+        t.counted = itemFavor ? false : document.getElementById('favor-count').checked;
+        t.favorFrom = from;
+        t.favorTo = to;
         t.categoryId = null;
         t.dir = dirOut ? 'out' : 'in';
         // 不计入流水 = 不动账户，只留人情记录（B 方案）
@@ -2490,14 +2502,13 @@
       return;
     }
 
-    // 对方是「从/到」里那个他人账户，用来显示「给 X / X 送的」
-    const otherSide = rootOf(data, selectedCategoryId) && rootOf(data, selectedCategoryId).direction === 'in' ? from : to;
-    const counterparty = [...otherSide].find(p => !mineSet.has(p.accountId));
+    // 对方是「从/到」两边里那个他人账户（物品账户是我这边的，不算对方）
+    const counterparty = [...from, ...to].find(p => !mineSet.has(p.accountId));
 
     const favTxn = {
       id: uid(),
       kind: 'favor',
-      counted: document.getElementById('favor-count').checked,
+      counted: !itemFavor && document.getElementById('favor-count').checked,
       categoryId: null,
       dir: dirOut ? 'out' : 'in',
       categoryId: selectedCategoryId,
@@ -2508,6 +2519,8 @@
       createdAt: Date.now()
     };
     favTxn.postings = favTxn.counted ? postingsFromSplit(from, to) : [];
+    favTxn.favorFrom = from;
+    favTxn.favorTo = to;
     attachGeo(favTxn);
     data.txns.push(favTxn);
 
@@ -4246,6 +4259,11 @@
       from: statsFrom, to: statsTo
     }).rows.filter(r => r.value > 0).sort((a, b) => b.value - a.value);
 
+    const incRows = pivot({
+      dim: 'category', level: 2, metric: 'in',
+      from: statsFrom, to: statsTo
+    }).rows.filter(r => r.value > 0).sort((a, b) => b.value - a.value);
+
     const income = pivot({
       dim: 'day', metric: 'in',
       from: statsFrom, to: statsTo
@@ -4274,7 +4292,14 @@
     const leftX = labelW + 8;
     const rightX = W - labelW - 8 - nodeW;
 
-    const leftNodes = [{ key: 'income', label: '收入', value: income, color: SANKEY_INCOME }];
+    // 左边按「收入来源分类」拆开（工资、兼职、人情往来……），不够的部分再算「超支」
+    const INCOME_COLORS = ['#3fa15a', '#2e9e6b', '#5aaa6e', '#7bbd6f', '#94c973', '#6fbf8f', '#4d9a8a'];
+    const leftNodes = incRows.map((r, i) => ({
+      key: 'inc:' + (r.key1 || r.label1),
+      label: r.label1,
+      value: r.value,
+      color: INCOME_COLORS[i % INCOME_COLORS.length]
+    }));
     if (deficit > 0) leftNodes.push({ key: 'deficit', label: '超支', value: deficit, color: SANKEY_DEFICIT });
 
     let showRows = expRows;
@@ -4319,37 +4344,28 @@
     // 等比缩放：高度放不下时整体缩小（含文字），不变形
     svg.setAttribute('preserveAspectRatio', 'xMidYMid meet');
 
-    // 分配：先用收入，不够再从「超支」出
-    let incomeLeft = income;
-    let deficitLeft = deficit;
-    const incomeNode = leftNodes.find(n => n.key === 'income');
-    const deficitNode = leftNodes.find(n => n.key === 'deficit');
-    let incomeCursor = incomeNode ? incomeNode.y : 0;
-    let deficitCursor = deficitNode ? deficitNode.y : 0;
+    // 分配：每个收入来源依次往右填，填不满的再由「超支」补
+    const sources = leftNodes.map(n => ({ left: n.value, cursor: n.y, color: n.color }));
     let rightCursor = 0;
 
     for (const node of rightNodes) {
-      const fromIncome = Math.min(incomeLeft, node.value);
-      const fromDeficit = node.value - fromIncome;
+      let need = node.value;
+      let cursor = rightCursor;
 
-      if (fromIncome > 0) {
-        svg.appendChild(sankeyLink(
-          leftX + nodeW, incomeCursor, fromIncome * k,
-          rightX, rightCursor, fromIncome * k,
-          SANKEY_INCOME
-        ));
-        incomeCursor += fromIncome * k;
-        incomeLeft -= fromIncome;
-      }
+      for (const src of sources) {
+        if (need <= 0) break;
+        if (src.left <= 0) continue;
+        const take = Math.min(src.left, need);
 
-      if (fromDeficit > 0) {
         svg.appendChild(sankeyLink(
-          leftX + nodeW, deficitCursor, fromDeficit * k,
-          rightX, rightCursor + fromIncome * k, fromDeficit * k,
-          SANKEY_DEFICIT
+          leftX + nodeW, src.cursor, take * k,
+          rightX, cursor, take * k,
+          src.color
         ));
-        deficitCursor += fromDeficit * k;
-        deficitLeft -= fromDeficit;
+        src.cursor += take * k;
+        src.left -= take;
+        cursor += take * k;
+        need -= take;
       }
 
       rightCursor += node.h + gap;
@@ -4396,7 +4412,9 @@
     };
 
     for (const n of leftNodes) {
-      putLabel(n.label, offX + (leftX - 6) * scale, n.y * scale, 'sk-t', true);
+      const lx = offX + (leftX - 6) * scale;
+      putLabel(n.label, lx, n.y * scale, 'sk-t', true);
+      if (n.h > 64) putLabel(formatMoneyShort(n.value), lx, n.y * scale + 18, 'sk-a', true);
     }
 
     for (const n of rightNodes) {
