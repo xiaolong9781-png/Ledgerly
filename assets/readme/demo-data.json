@@ -1,0 +1,649 @@
+{
+  "version": 2,
+  "settings": {
+    "location": "off"
+  },
+  "accounts": [
+    {
+      "id": "a-wallet",
+      "name": "零钱",
+      "kind": "self",
+      "initialBalance": 50000,
+      "order": 0,
+      "archived": false
+    },
+    {
+      "id": "a-bank",
+      "name": "工资卡",
+      "kind": "self",
+      "initialBalance": 300000,
+      "order": 0,
+      "archived": false
+    },
+    {
+      "id": "a-cash",
+      "name": "备用金",
+      "kind": "self",
+      "initialBalance": 20000,
+      "order": 0,
+      "archived": false
+    },
+    {
+      "id": "a-wang",
+      "name": "小王",
+      "kind": "other",
+      "initialBalance": 0,
+      "order": 0,
+      "archived": false
+    },
+    {
+      "id": "a-li",
+      "name": "小李",
+      "kind": "other",
+      "initialBalance": 0,
+      "order": 0,
+      "archived": false
+    },
+    {
+      "id": "a-item",
+      "name": "物品",
+      "kind": "self",
+      "initialBalance": 0,
+      "order": 0,
+      "archived": false
+    }
+  ],
+  "categories": [
+    {
+      "id": "t-out",
+      "name": "支出",
+      "parentId": null,
+      "order": 0,
+      "direction": "out"
+    },
+    {
+      "id": "c-food",
+      "name": "餐饮",
+      "parentId": "t-out",
+      "order": 0
+    },
+    {
+      "id": "c-breakfast",
+      "name": "早餐",
+      "parentId": "c-food",
+      "order": 0
+    },
+    {
+      "id": "c-lunch",
+      "name": "午餐",
+      "parentId": "c-food",
+      "order": 0
+    },
+    {
+      "id": "c-dinner",
+      "name": "晚餐",
+      "parentId": "c-food",
+      "order": 0
+    },
+    {
+      "id": "c-snack",
+      "name": "零食",
+      "parentId": "c-food",
+      "order": 0
+    },
+    {
+      "id": "c-home",
+      "name": "住房",
+      "parentId": "t-out",
+      "order": 0
+    },
+    {
+      "id": "c-rent",
+      "name": "房租",
+      "parentId": "c-home",
+      "order": 0
+    },
+    {
+      "id": "c-utility",
+      "name": "水电",
+      "parentId": "c-home",
+      "order": 0
+    },
+    {
+      "id": "c-move",
+      "name": "出行",
+      "parentId": "t-out",
+      "order": 0
+    },
+    {
+      "id": "c-metro",
+      "name": "地铁",
+      "parentId": "c-move",
+      "order": 0
+    },
+    {
+      "id": "c-taxi",
+      "name": "打车",
+      "parentId": "c-move",
+      "order": 0
+    },
+    {
+      "id": "c-fun",
+      "name": "娱乐",
+      "parentId": "t-out",
+      "order": 0
+    },
+    {
+      "id": "c-movie",
+      "name": "电影",
+      "parentId": "c-fun",
+      "order": 0
+    },
+    {
+      "id": "c-game",
+      "name": "游戏",
+      "parentId": "c-fun",
+      "order": 0
+    },
+    {
+      "id": "c-shop",
+      "name": "购物",
+      "parentId": "t-out",
+      "order": 0
+    },
+    {
+      "id": "c-daily",
+      "name": "日用品",
+      "parentId": "c-shop",
+      "order": 0
+    },
+    {
+      "id": "t-in",
+      "name": "收入",
+      "parentId": null,
+      "order": 0,
+      "direction": "in"
+    },
+    {
+      "id": "c-salary",
+      "name": "工资",
+      "parentId": "t-in",
+      "order": 0
+    },
+    {
+      "id": "c-bonus",
+      "name": "奖金",
+      "parentId": "t-in",
+      "order": 0
+    },
+    {
+      "id": "c-red",
+      "name": "红包",
+      "parentId": "t-in",
+      "order": 0
+    }
+  ],
+  "txns": [
+    {
+      "id": "demo-01",
+      "kind": "expense",
+      "amount": 1200,
+      "categoryId": "c-breakfast",
+      "date": "2026-12-01",
+      "createdAt": 1796084100000,
+      "note": "豆浆油条",
+      "postings": [
+        {
+          "accountId": "a-wallet",
+          "delta": -1200
+        }
+      ],
+      "geo": {
+        "lat": 31.23,
+        "lng": 121.47,
+        "acc": 20
+      }
+    },
+    {
+      "id": "demo-02",
+      "kind": "expense",
+      "amount": 2800,
+      "categoryId": "c-lunch",
+      "date": "2026-12-02",
+      "createdAt": 1796185200000,
+      "note": "",
+      "postings": [
+        {
+          "accountId": "a-wallet",
+          "delta": -2800
+        }
+      ]
+    },
+    {
+      "id": "demo-03",
+      "kind": "expense",
+      "amount": 5200,
+      "categoryId": "c-dinner",
+      "date": "2026-12-03",
+      "createdAt": 1796295900000,
+      "note": "和朋友吃饭",
+      "postings": [
+        {
+          "accountId": "a-wallet",
+          "delta": -5200
+        }
+      ]
+    },
+    {
+      "id": "demo-04",
+      "kind": "expense",
+      "amount": 180000,
+      "categoryId": "c-rent",
+      "date": "2026-12-04",
+      "createdAt": 1796351400000,
+      "note": "十二月房租",
+      "postings": [
+        {
+          "accountId": "a-bank",
+          "delta": -180000
+        }
+      ]
+    },
+    {
+      "id": "demo-05",
+      "kind": "expense",
+      "amount": 12850,
+      "categoryId": "c-utility",
+      "date": "2026-12-05",
+      "createdAt": 1796433000000,
+      "note": "水费电费",
+      "postings": [
+        {
+          "accountId": "a-wallet",
+          "delta": -12850
+        }
+      ]
+    },
+    {
+      "id": "demo-06",
+      "kind": "expense",
+      "amount": 15650,
+      "categoryId": "c-daily",
+      "date": "2026-12-06",
+      "createdAt": 1796535600000,
+      "note": "超市（两个账户分摊）",
+      "postings": [
+        {
+          "accountId": "a-wallet",
+          "delta": -8000
+        },
+        {
+          "accountId": "a-cash",
+          "delta": -7650
+        }
+      ]
+    },
+    {
+      "id": "demo-07",
+      "kind": "income",
+      "amount": 600000,
+      "categoryId": "c-salary",
+      "date": "2026-12-07",
+      "createdAt": 1796602800000,
+      "note": "十一月工资",
+      "postings": [
+        {
+          "accountId": "a-bank",
+          "delta": 600000
+        }
+      ]
+    },
+    {
+      "id": "demo-08",
+      "kind": "expense",
+      "amount": 2600,
+      "categoryId": "c-lunch",
+      "date": "2026-12-08",
+      "createdAt": 1796704500000,
+      "note": "",
+      "postings": [
+        {
+          "accountId": "a-wallet",
+          "delta": -2600
+        }
+      ]
+    },
+    {
+      "id": "demo-09",
+      "kind": "expense",
+      "amount": 400,
+      "categoryId": "c-metro",
+      "date": "2026-12-09",
+      "createdAt": 1796813400000,
+      "note": "地铁",
+      "postings": [
+        {
+          "accountId": "a-wallet",
+          "delta": -400
+        }
+      ]
+    },
+    {
+      "id": "demo-10",
+      "kind": "expense",
+      "amount": 9600,
+      "categoryId": "c-movie",
+      "date": "2026-12-10",
+      "createdAt": 1796904600000,
+      "note": "电影票",
+      "postings": [
+        {
+          "accountId": "a-bank",
+          "delta": -9600
+        }
+      ]
+    },
+    {
+      "id": "demo-11",
+      "kind": "income",
+      "amount": 80000,
+      "categoryId": "c-bonus",
+      "date": "2026-12-11",
+      "createdAt": 1796972400000,
+      "note": "季度奖金",
+      "postings": [
+        {
+          "accountId": "a-bank",
+          "delta": 80000
+        }
+      ]
+    },
+    {
+      "id": "demo-12",
+      "kind": "transfer",
+      "amount": 50000,
+      "date": "2026-12-12",
+      "createdAt": 1797037200000,
+      "note": "零钱转工资卡",
+      "postings": [
+        {
+          "accountId": "a-wallet",
+          "delta": -50000
+        },
+        {
+          "accountId": "a-bank",
+          "delta": 50000
+        }
+      ]
+    },
+    {
+      "id": "demo-13",
+      "kind": "expense",
+      "amount": 1500,
+      "categoryId": "c-breakfast",
+      "date": "2026-12-13",
+      "createdAt": 1797122400000,
+      "note": "",
+      "postings": [
+        {
+          "accountId": "a-cash",
+          "delta": -1500
+        }
+      ]
+    },
+    {
+      "id": "demo-14",
+      "kind": "expense",
+      "amount": 3000,
+      "categoryId": "c-lunch",
+      "date": "2026-12-14",
+      "createdAt": 1797221400000,
+      "note": "",
+      "postings": [
+        {
+          "accountId": "a-wallet",
+          "delta": -3000
+        }
+      ]
+    },
+    {
+      "id": "demo-15",
+      "kind": "favor",
+      "dir": "out",
+      "counted": true,
+      "amount": 20000,
+      "categoryId": null,
+      "counterpartyId": "a-li",
+      "date": "2026-12-15",
+      "createdAt": 1797334200000,
+      "note": "给小李的生日礼物",
+      "postings": [
+        {
+          "accountId": "a-wallet",
+          "delta": -20000
+        },
+        {
+          "accountId": "a-li",
+          "delta": 20000
+        }
+      ],
+      "favorFrom": [
+        {
+          "accountId": "a-wallet",
+          "amount": 20000
+        }
+      ],
+      "favorTo": [
+        {
+          "accountId": "a-li",
+          "amount": 20000
+        }
+      ]
+    },
+    {
+      "id": "demo-16",
+      "kind": "favor",
+      "dir": "out",
+      "counted": false,
+      "amount": 30000,
+      "categoryId": null,
+      "counterpartyId": "a-wang",
+      "date": "2026-12-16",
+      "createdAt": 1797390000000,
+      "note": "送小王东西（不动钱）",
+      "postings": [],
+      "favorFrom": [
+        {
+          "accountId": "a-wallet",
+          "amount": 30000
+        }
+      ],
+      "favorTo": [
+        {
+          "accountId": "a-wang",
+          "amount": 30000
+        }
+      ]
+    },
+    {
+      "id": "demo-17",
+      "kind": "favor",
+      "dir": "in",
+      "counted": false,
+      "amount": 50000,
+      "categoryId": null,
+      "counterpartyId": "a-wang",
+      "date": "2026-12-17",
+      "createdAt": 1797508800000,
+      "note": "收到小王送的咖啡机",
+      "postings": [],
+      "favorFrom": [
+        {
+          "accountId": "a-wang",
+          "amount": 50000
+        }
+      ],
+      "favorTo": [
+        {
+          "accountId": "a-item",
+          "amount": 50000
+        }
+      ]
+    },
+    {
+      "id": "demo-18",
+      "kind": "expense",
+      "amount": 2350,
+      "categoryId": "c-taxi",
+      "date": "2026-12-18",
+      "createdAt": 1797573600000,
+      "note": "打车",
+      "postings": [
+        {
+          "accountId": "a-wallet",
+          "delta": -2350
+        }
+      ]
+    },
+    {
+      "id": "demo-19",
+      "kind": "expense",
+      "amount": 4800,
+      "categoryId": "c-dinner",
+      "date": "2026-12-19",
+      "createdAt": 1797674400000,
+      "note": "",
+      "postings": [
+        {
+          "accountId": "a-bank",
+          "delta": -4800
+        }
+      ]
+    },
+    {
+      "id": "demo-20",
+      "kind": "expense",
+      "counted": false,
+      "amount": 5000,
+      "categoryId": null,
+      "date": "2026-12-20",
+      "createdAt": 1797732000000,
+      "note": "盘点备用金：多 50",
+      "postings": [
+        {
+          "accountId": "a-cash",
+          "delta": 5000
+        }
+      ]
+    },
+    {
+      "id": "demo-21",
+      "kind": "income",
+      "amount": 20000,
+      "categoryId": "c-red",
+      "date": "2026-12-21",
+      "createdAt": 1797825600000,
+      "note": "红包",
+      "postings": [
+        {
+          "accountId": "a-wallet",
+          "delta": 20000
+        }
+      ]
+    },
+    {
+      "id": "demo-22",
+      "kind": "expense",
+      "amount": 6800,
+      "categoryId": "c-game",
+      "date": "2026-12-21",
+      "createdAt": 1797851400000,
+      "note": "游戏",
+      "postings": [
+        {
+          "accountId": "a-wallet",
+          "delta": -6800
+        }
+      ]
+    },
+    {
+      "id": "demo-23",
+      "kind": "expense",
+      "amount": 1000,
+      "categoryId": "c-breakfast",
+      "date": "2026-12-22",
+      "createdAt": 1797899400000,
+      "note": "",
+      "postings": [
+        {
+          "accountId": "a-wallet",
+          "delta": -1000
+        }
+      ]
+    },
+    {
+      "id": "demo-24",
+      "kind": "expense",
+      "amount": 3200,
+      "categoryId": "c-lunch",
+      "date": "2026-12-22",
+      "createdAt": 1797914400000,
+      "note": "",
+      "postings": [
+        {
+          "accountId": "a-bank",
+          "delta": -3200
+        }
+      ]
+    },
+    {
+      "id": "demo-25",
+      "kind": "expense",
+      "amount": 6100,
+      "categoryId": "c-dinner",
+      "date": "2026-12-22",
+      "createdAt": 1797938400000,
+      "note": "",
+      "postings": [
+        {
+          "accountId": "a-wallet",
+          "delta": -6100
+        }
+      ]
+    },
+    {
+      "id": "demo-26",
+      "kind": "favor",
+      "dir": "in",
+      "counted": true,
+      "amount": 20000,
+      "categoryId": null,
+      "counterpartyId": "a-wang",
+      "date": "2026-12-10",
+      "createdAt": 1796907600000,
+      "note": "收到小王的份子钱",
+      "postings": [
+        {
+          "accountId": "a-wang",
+          "delta": -20000
+        },
+        {
+          "accountId": "a-wallet",
+          "delta": 20000
+        }
+      ],
+      "favorFrom": [
+        {
+          "accountId": "a-wang",
+          "amount": 20000
+        }
+      ],
+      "favorTo": [
+        {
+          "accountId": "a-wallet",
+          "amount": 20000
+        }
+      ]
+    }
+  ]
+}

@@ -9,6 +9,8 @@
 |---|---|
 | ![首页](assets/readme/home.png) | ![统计](assets/readme/stats.png) |
 
+截图使用的是虚构演示账本 [`assets/readme/demo-data.json`](assets/readme/demo-data.json)（覆盖支出、分摊、收入、转账、校准、人情往来、物品、不计入流水等操作）；想复现就把它复制到 `data/dev-data.json` 再启动本地服务。
+
 ## 功能
 
 - **日常记账**：支出 / 收入 / 转账 / 校准 / 人情往来，支持多账户分摊、编辑和删除
@@ -19,9 +21,6 @@
 - **数据**：导入合并 / 覆盖，导出 CSV / Excel / 无损 JSON 备份，走系统分享面板
 - **本地优先**：数据存手机 App 私有目录，卸载才会丢；不联网、无埋点
 
-## 截图说明
-
-截图使用的是演示数据（`assets/readme/` 与仓库里的测试数据均为合成数据，不含真实账目）。
 
 ## 下载安装
 
@@ -88,7 +87,7 @@ npm run golden:check
 | `tools/` | 构建、开发服务器、数据脚本 |
 | `tests/` | jsdom 测试与 golden 快照 |
 | `docs/` | 需求、数据格式、界面规格、统计口径、版本记录、协作流程 |
-| `assets/readme/` | README 截图（演示数据） |
+| `assets/readme/` | README 截图和演示账本（虚构数据） |
 
 ## 文档
 
