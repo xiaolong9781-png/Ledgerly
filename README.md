@@ -9,11 +9,7 @@
   <img src="assets/readme/icon.png" width="88" alt="Ledgerly">
 </p>
 <p align="center">
-  <img src="assets/readme/home.png" width="168" alt="首页">
-  <img src="assets/readme/accounts.png" width="168" alt="账户">
-  <img src="assets/readme/stats.png" width="168" alt="统计">
-  <img src="assets/readme/stats-charts.png" width="168" alt="统计图表">
-  <img src="assets/readme/system.png" width="168" alt="系统">
+  <img src="assets/readme/screenshots.png" width="720" alt="Ledgerly 应用截图">
 </p>
 
 截图使用的是虚构演示账本 [`assets/readme/demo-data.json`](assets/readme/demo-data.json)（覆盖支出、分摊、收入、转账、校准、人情往来、物品、不计入流水等操作）；想复现就把它复制到 `data/dev-data.json` 再启动本地服务。
