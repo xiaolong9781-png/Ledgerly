@@ -257,6 +257,12 @@
     #txn-edit .actions { margin-top: 8px; }
     #txn-edit .actions button { padding: 10px; font-size: 15px; }
 
+    /* 树图小方块点开的流水弹窗 */
+    #tm-list { padding: 14px 16px; }
+    #tm-list h2 { font-size: 16px; margin-bottom: 8px; }
+    .tm-list { max-height: 62vh; overflow-y: auto; margin: 6px 0 10px; }
+    .tm-leaf { cursor: pointer; }
+
     /* 弹窗底部并排的删除按钮：别用整行那个 .danger 样式 */
     .actions .danger {
       width: auto; margin-top: 0; background: #eceff3; color: var(--danger);
@@ -947,6 +953,15 @@
   </dialog>
 
 
+  <!-- 树图小方块点开：这段时间这个分类的支出流水 -->
+  <dialog id="tm-list">
+    <h2 id="tm-list-title"></h2>
+    <div id="tm-list-body" class="tm-list"></div>
+    <div class="actions">
+      <button id="tm-list-close" class="primary">关闭</button>
+    </div>
+  </dialog>
+
   <!-- 导入方式选择 -->
   <dialog id="import-choice">
     <h2>导入账单</h2>
@@ -1098,7 +1113,7 @@
   const DATA_FILE = 'ledgerly-data.json'; // App 私有目录里的备份文件
 
   // 界面左下角系统菜单里显示，跟 build.gradle 里的 versionName 对齐
-  const APP_VERSION = '2.2.1';
+  const APP_VERSION = '2.2.2';
 
   // ---------- 日志 / 埋点 ----------
   // 全部记在本机，只有点「上传日志到电脑」时才发到电脑。金额记精确值。
@@ -1460,6 +1475,14 @@
   function isItemAccount(data, accountId) {
     const a = (data.accounts || []).find(x => x.id === accountId);
     return !!a && a.name === '物品';
+  }
+
+  /** 主页流水第二行显示记录时间（只有真实时间戳才显示；导入数据的序号不显示） */
+  function recordTimeSuffix(t) {
+    const ts = Number(t && t.createdAt) || 0;
+    if (ts < 946684800000) return '';
+    const d = new Date(ts);
+    return ' · ' + String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
   }
 
   /** 人情往来的「对方」：优先 counterpartyId，没有就从分录里找那个他人账户 */
@@ -2588,6 +2611,8 @@
           amt.textContent = (t.kind === 'income' ? '+' : '-') + formatMoney(t.amount);
         }
 
+        acc.textContent += recordTimeSuffix(t);
+
         row.addEventListener('click', () => openTxnEdit(t));
 
         leftEl.appendChild(cat);
@@ -3470,6 +3495,10 @@
         leaf.style.width = (l.w / c.w) * 100 + '%';
         leaf.style.height = (l.h / c.h) * 100 + '%';
         leaf.title = l.item.label + ' ' + formatMoney(l.item.value);
+        leaf.addEventListener('click', (ev) => {
+          ev.stopPropagation();
+          openTreemapTxns(l.item.id, l.item.label);
+        });
 
         if (l.w > 46 && l.h > 18) {
           const name = document.createElement('span');
@@ -3516,6 +3545,74 @@
     host.appendChild(legend);
   }
 
+  /** 树图点小方块：弹窗列出当前统计区间里这个分类的支出流水 */
+  function openTreemapTxns(key, label) {
+    const data = loadData();
+    const mineSet = myIds(data);
+    const isFavor = key === 'favor';
+
+    const hits = data.txns.filter(t => {
+      if (!inStatRange(t.date)) return false;
+      if (txnEffect(t, mineSet).out <= 0) return false;
+      if (isFavor) return t.kind === 'favor';
+      return isUnder(data, t.categoryId, key);
+    }).sort((a, b) => {
+      const da = String(a.date || ''), db = String(b.date || '');
+      if (da !== db) return da < db ? 1 : -1;
+      return (Number(b.createdAt) || 0) - (Number(a.createdAt) || 0);
+    });
+
+    const rangeText = statsFrom.slice(0, 7) === statsTo.slice(0, 7)
+      ? statsFrom.slice(0, 7) : statsFrom + ' ~ ' + statsTo;
+    document.getElementById('tm-list-title').textContent = (label || '') + ' · ' + rangeText + ' · ' + hits.length + ' 笔';
+
+    const box = document.getElementById('tm-list-body');
+    box.innerHTML = '';
+    if (!hits.length) {
+      const e = document.createElement('div');
+      e.className = 'empty';
+      e.textContent = '这段时间没有这个分类的支出';
+      box.appendChild(e);
+    }
+
+    let lastDate = null;
+    for (const t of hits) {
+      if (t.date !== lastDate) {
+        lastDate = t.date;
+        const head = document.createElement('div');
+        head.className = 'day-head';
+        const l = document.createElement('span');
+        l.textContent = formatDateCN(t.date);
+        head.appendChild(l);
+        box.appendChild(head);
+      }
+
+      const row = document.createElement('div');
+      row.className = 'txn';
+      const left = document.createElement('div');
+      const cat = document.createElement('div');
+      cat.className = 'cat';
+      cat.textContent = categoryPath(data, t.categoryId) || '人情往来';
+      const acc = document.createElement('div');
+      acc.className = 'acc';
+      const accText = t.kind === 'favor'
+        ? [accountNamesOf(data, t), t.note].filter(Boolean).join(' · ')
+        : accountNamesOf(data, t) + (t.note ? ' · ' + t.note : '');
+      acc.textContent = accText + recordTimeSuffix(t);
+
+      left.appendChild(cat);
+      left.appendChild(acc);
+      const amt = document.createElement('div');
+      amt.className = 'amt out';
+      amt.textContent = '-' + formatMoney(t.amount);
+
+      row.appendChild(left);
+      row.appendChild(amt);
+      box.appendChild(row);
+    }
+
+    document.getElementById('tm-list').showModal();
+  }
   // ---------- 图块：热力 / 点阵 ----------
 
   function daysInMonth(month) {
@@ -6653,6 +6750,10 @@
 
   document.getElementById('txn-cancel').addEventListener('click', () => {
     document.getElementById('txn-edit').close();
+  });
+
+  document.getElementById('tm-list-close').addEventListener('click', () => {
+    document.getElementById('tm-list').close();
   });
 
   document.getElementById('txn-save').addEventListener('click', () => {
