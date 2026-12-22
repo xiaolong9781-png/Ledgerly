@@ -32,3 +32,7 @@ android/local.properties
 
 # 手机上传的日志
 logs/
+
+# 个人测试数据与签名密码
+testdata/
+keystore.properties
