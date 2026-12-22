@@ -27,7 +27,7 @@
 
 ## 下载安装
 
-到 [Releases](../../releases/latest) 下载最新 APK（当前 2.2.2）直接安装，要求 Android 7.0 及以上。升级时覆盖安装即可，数据保留。
+到 [Releases](../../releases/latest) 下载最新 APK（当前 2.2.3）直接安装，要求 Android 7.0 及以上。升级时覆盖安装即可，数据保留。
 
 ## 开发
 
