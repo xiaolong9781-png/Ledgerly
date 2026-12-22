@@ -1,7 +1,12 @@
 {
   "version": 2,
   "settings": {
-    "location": "off"
+    "location": "off",
+    "stats": {
+      "stack": {
+        "mode": "category"
+      }
+    }
   },
   "accounts": [
     {
