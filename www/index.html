@@ -1192,7 +1192,7 @@
   }
 
   // 电脑地址：先试记住的，再试几个常见网段（手机和电脑可能不在同一段）
-  const PC_CANDIDATES = ['http://192.168.1.100:8080', 'http://192.168.1.100:8080', 'http://127.0.0.1:8080'];
+  const PC_CANDIDATES = ['http://127.0.0.1:8080'];
 
   function pcCandidates() {
     const list = [];
@@ -2730,7 +2730,7 @@
 
   // 应用内更新：电脑的地址会变（换网络、重连 Wi-Fi），所以先试记住的，再试几个常见的
   // 都连不上就问用户一次，问到的地址记在 localStorage 里，下次先用它
-  const UPDATE_BASES = ['http://192.168.1.100:8080', 'http://192.168.1.100:8080', 'http://localhost:8080'];
+  const UPDATE_BASES = ['http://127.0.0.1:8080', 'http://localhost:8080'];
 
   function updateBases() {
     const saved = localStorage.getItem('update.base');

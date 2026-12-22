@@ -1,8 +1,8 @@
 {
   "name": "ledgerly",
-  "version": "0.1.0",
-  "private": true,
-  "description": "个人记账 App（自用）",
+  "version": "2.2.2",
+  "private": false,
+  "description": "本地优先的个人记账 Android 应用",
   "scripts": {
     "sync": "cap sync android",
     "build:apk": "cap sync android && node tools/minify-build.mjs && cd android && gradlew.bat assembleRelease",
